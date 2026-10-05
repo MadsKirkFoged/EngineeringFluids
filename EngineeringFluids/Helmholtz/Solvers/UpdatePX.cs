@@ -2,7 +2,7 @@ using EngineeringFluids.Fluids;
 using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 
-public static partial class Update
+internal static partial class Update
 {
     // The ancillary-based two-phase flashes (UpdatePX/UpdateTX/UpdatePH/UpdatePS) are not
     // trusted within this distance below Tc - see the remarks on UpdatePX. (It was 1 K with the
@@ -22,7 +22,7 @@ public static partial class Update
     // are ill-conditioned even for the exact solver (a 5% perturbed start re-converges only to
     // ~1e-5), so that last millikelvin is rejected below rather than returning a state that is
     // ~2e-5 off.
-    public static void UpdatePX(this Ammonia local, Pressure pTarget, double quality)
+    public static void UpdatePX<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, double quality) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (double.IsNaN(quality) || quality < 0.0 || quality > 1.0)
             throw new System.ArgumentOutOfRangeException(nameof(quality), "Quality must be in [0,1].");
@@ -39,7 +39,7 @@ public static partial class Update
             throw new System.InvalidOperationException(
                 $"UpdatePX invalid at/above the critical pressure. P={pTarget.Pascal} Pa, Pc={Pc.Pascal} Pa.");
 
-        Temperature Tsat = SaturationTemperature.Temperature(pTarget);
+        Temperature Tsat = TModel.SaturationTemperature(pTarget);
 
         // Within the last millikelvin below Tc even exact rhoL/rhoV are ill-conditioned (see remarks
         // above) - reject rather than silently return an inaccurate two-phase state there.
@@ -48,8 +48,8 @@ public static partial class Update
                 $"UpdatePX: pressure too close to the critical point for a reliable fast ancillary-based " +
                 $"two-phase solve (Tc-Tsat={(Tc - Tsat).Kelvin:G3} K). P={pTarget.Pascal} Pa. Use UpdatePT with a phase hint instead.");
 
-        Molarity rhoL = BubbleDensity.Density(Tsat);
-        Molarity rhoV = DewDensity.Density(Tsat);
+        Molarity rhoL = TModel.BubbleDensity(Tsat);
+        Molarity rhoV = TModel.DewDensity(Tsat);
 
         var sat = new SaturationSolver.SatResult(Tsat, pTarget, rhoL, rhoV);
         local.SetTwoPhase(sat, quality);
@@ -58,7 +58,7 @@ public static partial class Update
     // Exact (EOS-based) counterpart to UpdatePX: the saturation state comes from SolveAtP instead of the
     // ancillary fits, so it matches CoolProp to ~1e-10 and works right up to the critical point - including the
     // critical pressure itself, which (like CoolProp) gives the critical point for every quality.
-    public static void UpdatePXExact(this Ammonia local, Pressure pTarget, double quality)
+    public static void UpdatePXExact<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, double quality) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (double.IsNaN(quality) || quality < 0.0 || quality > 1.0)
             throw new System.ArgumentOutOfRangeException(nameof(quality), "Quality must be in [0,1].");

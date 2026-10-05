@@ -1,6 +1,8 @@
 using EngineeringUnits.Fast;
 using System;
 
+namespace EngineeringFluids.Helmholtz.Ancillary;
+
 /// <summary>
 /// Saturation pressure of ammonia from the triple point to the critical point: a table of degree-6 polynomial
 /// segments in theta = 1 - T/Tc, 8 segments per octave of theta down to 2^-12 (see <see cref="AncillaryTable"/>).
@@ -15,10 +17,10 @@ using System;
 /// Gao et al. 2020 dome itself was followed by continuation (2x2 Newton on equal p and g, geometric steps in theta)
 /// up to its critical point (Tc = 405.56 K, rhoc = 13696 mol/m3, p = 11363391.16 Pa).
 /// </summary>
-public static class SaturationPressure
+public static class AmmoniaSaturationPressure
 {
-    public const double Tmin = AncillaryTable.Ttriple;
-    public const double Tmax = AncillaryTable.Tc;
+    public const double Tmin = AmmoniaAncillary.Ttriple;
+    public const double Tmax = AmmoniaAncillary.Tc;
 
     private const int Shift = 49;
     private const long FirstKey = 8087;
@@ -26,7 +28,7 @@ public static class SaturationPressure
 
     public static EngineeringUnits.Fast.Pressure Pressure(Temperature t)
     {
-        double theta = AncillaryTable.Theta(t);
+        double theta = AmmoniaAncillary.Theta(t);
         int k = AncillaryTable.Segment(theta, Shift, FirstKey, Count);
         return EngineeringUnits.Fast.Pressure.FromPascal(AncillaryTable.Polynomial(Table, k, theta));
     }

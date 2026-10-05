@@ -3,6 +3,8 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
+namespace EngineeringFluids.Helmholtz.Ancillary;
+
 /// <summary>
 /// Shared evaluator of the saturation ancillaries <see cref="SaturationPressure"/>, <see cref="SaturationTemperature"/>,
 /// <see cref="BubbleDensity"/> and <see cref="DewDensity"/>.
@@ -21,17 +23,12 @@ internal static class AncillaryTable
 {
     internal const int Stride = 9;
 
-    internal const double Tc = 405.56;       // K, Gao et al. 2020
-    internal const double Ttriple = 195.495; // K
-    internal const double InvTc = 1 / Tc;
-    internal const double ThetaMax = 1 - Ttriple / Tc;
-
-    // theta = 1 - T/Tc, clamped to the fitted range [0, ThetaMax]; NaN stays NaN
+    // theta = 1 - T/Tc (invTc = 1/Tc), clamped to the fitted range [0, thetaMax]; NaN stays NaN
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static double Theta(Temperature t)
+    internal static double Theta(Temperature t, double invTc, double thetaMax)
     {
-        double theta = Math.FusedMultiplyAdd(-t.Kelvin, InvTc, 1.0);
-        return theta < 0 ? 0 : theta > ThetaMax ? ThetaMax : theta;
+        double theta = Math.FusedMultiplyAdd(-t.Kelvin, invTc, 1.0);
+        return theta < 0 ? 0 : theta > thetaMax ? thetaMax : theta;
     }
 
     // Segment of x >= 0: its (exponent, top mantissa bits) key minus the key of segment 0, clamped to [0, count)
@@ -55,4 +52,16 @@ internal static class AncillaryTable
         y = Math.FusedMultiplyAdd(y, f, Unsafe.Add(ref c, 3));
         return Math.FusedMultiplyAdd(y, f, Unsafe.Add(ref c, 2));
     }
+}
+
+/// <summary>The temperature range of the ammonia ancillary tables (Gao et al. 2020 critical and triple point)</summary>
+internal static class AmmoniaAncillary
+{
+    internal const double Tc = 405.56;       // K, Gao et al. 2020
+    internal const double Ttriple = 195.495; // K
+    internal const double InvTc = 1 / Tc;
+    internal const double ThetaMax = 1 - Ttriple / Tc;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static double Theta(Temperature t) => AncillaryTable.Theta(t, InvTc, ThetaMax);
 }

@@ -3,7 +3,7 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using System;
 
-public static partial class Update
+internal static partial class Update
 {
     // Density + pressure. Below Pc the exact saturation state at P decides first: a density between the saturated
     // vapor and liquid densities is two-phase at Tsat. Otherwise p(T) along the isochore is monotonic, and T is
@@ -14,7 +14,7 @@ public static partial class Update
     //   P >= Pc:                above the dome (rho > rhoc: from Tdome, else from Tc - the critical isotherm is
     //                           below Pc for every rho < rhoc) up to Tmax
     // Labels: CoolProp's plain single-phase rule (the DP flash ends with recalculate_singlephase_phase).
-    public static void UpdateDP(this Ammonia local, Density density, Pressure pressure)
+    public static void UpdateDP<TModel>(HelmholtzFluid<TModel> local, Density density, Pressure pressure) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (!double.IsFinite(density.KilogramPerCubicMeter) || density <= Density.Zero)
             throw new ArgumentOutOfRangeException(nameof(density), $"UpdateDP: density must be positive. D={density.KilogramPerCubicMeter} kg/m3.");
@@ -44,20 +44,20 @@ public static partial class Update
             // never start the bracket closer than 0.01 K below Tsat (a slightly stretched liquid there is still
             // below the target pressure).
             (lo, hi) = rho < sat.RhomolarV
-                ? (sat.T, ExactFlashTmax)
+                ? (sat.T, ExactFlashTmax<TModel>())
                 : (Temperature.Min(LiquidDomeTemperature(local, rho), sat.T - Temperature.FromKelvin(0.01)), sat.T);
         }
         else if (pressure >= Ptriple)
         {
             // At or above Pc - or so close below it that SolveAtP cannot resolve the dome: search above the dome
             lo = rho > rhoc ? LiquidDomeTemperature(local, rho) : Tc;
-            hi = ExactFlashTmax;
+            hi = ExactFlashTmax<TModel>();
         }
         else if (pressure < Ptriple && rho <= local.TripleVapor.MolarDensity)
         {
             // Below the triple-point pressure only vapor exists
             lo = Ttriple;
-            hi = ExactFlashTmax;
+            hi = ExactFlashTmax<TModel>();
         }
         else
         {
@@ -84,17 +84,17 @@ public static partial class Update
 
     // Temperature at which the saturated-liquid density equals rho (the ancillary fit, inverted by bisection - it
     // only has to keep the bracket out of the dome, not be exact). Denser than the triple-point liquid: the triple point.
-    private static Temperature LiquidDomeTemperature(Ammonia local, Molarity rho)
+    private static Temperature LiquidDomeTemperature<TModel>(HelmholtzFluid<TModel> local, Molarity rho) where TModel : struct, IHelmholtzModel<TModel>
     {
         Temperature lo = local.TripleLiquid.Temperature;
         Temperature hi = local.Critical.Temperature;
-        if (rho >= BubbleDensity.Density(lo))
+        if (rho >= TModel.BubbleDensity(lo))
             return lo;
 
         for (int i = 0; i < 60; i++)
         {
             Temperature mid = 0.5 * (lo + hi);
-            if (BubbleDensity.Density(mid) > rho)
+            if (TModel.BubbleDensity(mid) > rho)
                 lo = mid;
             else
                 hi = mid;

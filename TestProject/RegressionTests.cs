@@ -1,3 +1,4 @@
+using EngineeringFluids.Helmholtz.Ancillary;
 using EngineeringFluids.Fluids;
 using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
@@ -92,7 +93,7 @@ public class RegressionTests
         {
             var sat = a.SolveAtT(Temperature.FromKelvin(t));
             double w = Math.Log((double)(sat.RhomolarL / sat.RhomolarV));
-            double wAncillary = Math.Log((double)(BubbleDensity.Density(Temperature.FromKelvin(t)) / DewDensity.Density(Temperature.FromKelvin(t))));
+            double wAncillary = Math.Log((double)(AmmoniaBubbleDensity.Density(Temperature.FromKelvin(t)) / AmmoniaDewDensity.Density(Temperature.FromKelvin(t))));
             Assert.AreEqual(wAncillary, w, 1e-3 * wAncillary, $"dome width at {t} K");
         }
     }

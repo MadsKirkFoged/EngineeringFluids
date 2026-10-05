@@ -1,3 +1,4 @@
+using EngineeringFluids.Helmholtz.Ancillary;
 using EngineeringUnits.Fast;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
@@ -46,10 +47,10 @@ public class AncillaryTests
             double rhoV = CoolProp.PropsSI("Dmolar", "T", t, "Q", 1, "Ammonia");
             var T = Temperature.FromKelvin(t);
 
-            worstP = Math.Max(worstP, Rel(p, SaturationPressure.Pressure(T).Pascal));
-            worstL = Math.Max(worstL, Rel(rhoL, BubbleDensity.Density(T).MolesPerCubicMeter));
-            worstV = Math.Max(worstV, Rel(rhoV, DewDensity.Density(T).MolesPerCubicMeter));
-            worstT = Math.Max(worstT, Math.Abs(SaturationTemperature.Temperature(Pressure.FromPascal(p)).Kelvin - t));
+            worstP = Math.Max(worstP, Rel(p, AmmoniaSaturationPressure.Pressure(T).Pascal));
+            worstL = Math.Max(worstL, Rel(rhoL, AmmoniaBubbleDensity.Density(T).MolesPerCubicMeter));
+            worstV = Math.Max(worstV, Rel(rhoV, AmmoniaDewDensity.Density(T).MolesPerCubicMeter));
+            worstT = Math.Max(worstT, Math.Abs(AmmoniaSaturationTemperature.Temperature(Pressure.FromPascal(p)).Kelvin - t));
         }
         // measured over 51,000 points when the tables were fitted: 1.0e-10, 2.0e-9, 9.8e-11 and 1.2e-8 K
         Assert.IsTrue(worstP < 3e-10, $"p: {worstP:E2}");
@@ -64,10 +65,10 @@ public class AncillaryTests
         foreach (var d in DomeReference)
         {
             var T = Temperature.FromKelvin(d.T);
-            Assert.IsTrue(Rel(d.P, SaturationPressure.Pressure(T).Pascal) < 1e-9, $"p at {d.T} K");
-            Assert.IsTrue(Rel(d.RhoL, BubbleDensity.Density(T).MolesPerCubicMeter) < 1e-7, $"rhoL at {d.T} K");
-            Assert.IsTrue(Rel(d.RhoV, DewDensity.Density(T).MolesPerCubicMeter) < 1e-7, $"rhoV at {d.T} K");
-            Assert.AreEqual(d.T, SaturationTemperature.Temperature(Pressure.FromPascal(d.P)).Kelvin, 1e-8, $"T(p) at {d.T} K");
+            Assert.IsTrue(Rel(d.P, AmmoniaSaturationPressure.Pressure(T).Pascal) < 1e-9, $"p at {d.T} K");
+            Assert.IsTrue(Rel(d.RhoL, AmmoniaBubbleDensity.Density(T).MolesPerCubicMeter) < 1e-7, $"rhoL at {d.T} K");
+            Assert.IsTrue(Rel(d.RhoV, AmmoniaDewDensity.Density(T).MolesPerCubicMeter) < 1e-7, $"rhoV at {d.T} K");
+            Assert.AreEqual(d.T, AmmoniaSaturationTemperature.Temperature(Pressure.FromPascal(d.P)).Kelvin, 1e-8, $"T(p) at {d.T} K");
         }
     }
 
@@ -80,9 +81,9 @@ public class AncillaryTests
         for (double t = Ttriple; t < Tc; t += 0.00037)
         {
             var T = Temperature.FromKelvin(t);
-            double p = SaturationPressure.Pressure(T).Pascal, rhoL = BubbleDensity.Density(T).MolesPerCubicMeter, rhoV = DewDensity.Density(T).MolesPerCubicMeter;
+            double p = AmmoniaSaturationPressure.Pressure(T).Pascal, rhoL = AmmoniaBubbleDensity.Density(T).MolesPerCubicMeter, rhoV = AmmoniaDewDensity.Density(T).MolesPerCubicMeter;
             Assert.IsTrue(p > prevP && rhoL < prevL && rhoV > prevV && rhoL > rhoV, $"not monotonic at {t} K");
-            Assert.AreEqual(t, SaturationTemperature.Temperature(Pressure.FromPascal(p)).Kelvin, 3e-8, $"T(p(T)) at {t} K");
+            Assert.AreEqual(t, AmmoniaSaturationTemperature.Temperature(Pressure.FromPascal(p)).Kelvin, 3e-8, $"T(p(T)) at {t} K");
             prevP = p; prevL = rhoL; prevV = rhoV;
         }
     }
@@ -93,19 +94,19 @@ public class AncillaryTests
         foreach (double t in new[] { Tc, Tc + 50 })
         {
             var T = Temperature.FromKelvin(t);
-            Assert.AreEqual(PcEos, SaturationPressure.Pressure(T).Pascal, 1e-9 * PcEos);
-            Assert.AreEqual(13696, BubbleDensity.Density(T).MolesPerCubicMeter, 1.0);
-            Assert.AreEqual(13696, DewDensity.Density(T).MolesPerCubicMeter, 1.0);
+            Assert.AreEqual(PcEos, AmmoniaSaturationPressure.Pressure(T).Pascal, 1e-9 * PcEos);
+            Assert.AreEqual(13696, AmmoniaBubbleDensity.Density(T).MolesPerCubicMeter, 1.0);
+            Assert.AreEqual(13696, AmmoniaDewDensity.Density(T).MolesPerCubicMeter, 1.0);
         }
-        Assert.AreEqual(Tc, SaturationTemperature.Temperature(Pressure.FromPascal(PcEos)).Kelvin, 1e-8);
-        Assert.AreEqual(Tc, SaturationTemperature.Temperature(Pressure.FromBar(200)).Kelvin, 1e-8);
+        Assert.AreEqual(Tc, AmmoniaSaturationTemperature.Temperature(Pressure.FromPascal(PcEos)).Kelvin, 1e-8);
+        Assert.AreEqual(Tc, AmmoniaSaturationTemperature.Temperature(Pressure.FromBar(200)).Kelvin, 1e-8);
 
         // below the triple point: the triple-point values (its EOS saturation pressure is 6055.8 Pa)
-        Assert.AreEqual(6055.81357399642, SaturationPressure.Pressure(Temperature.FromKelvin(150)).Pascal, 1e-5);
-        Assert.AreEqual(Ttriple, SaturationTemperature.Temperature(Pressure.FromPascal(100)).Kelvin, 1e-8);
+        Assert.AreEqual(6055.81357399642, AmmoniaSaturationPressure.Pressure(Temperature.FromKelvin(150)).Pascal, 1e-5);
+        Assert.AreEqual(Ttriple, AmmoniaSaturationTemperature.Temperature(Pressure.FromPascal(100)).Kelvin, 1e-8);
 
-        Assert.IsTrue(double.IsNaN(SaturationPressure.Pressure(Temperature.FromKelvin(double.NaN)).Pascal));
-        Assert.IsTrue(double.IsNaN(BubbleDensity.Density(Temperature.FromKelvin(double.NaN)).MolesPerCubicMeter));
-        Assert.IsTrue(double.IsNaN(SaturationTemperature.Temperature(Pressure.FromPascal(double.NaN)).Kelvin));
+        Assert.IsTrue(double.IsNaN(AmmoniaSaturationPressure.Pressure(Temperature.FromKelvin(double.NaN)).Pascal));
+        Assert.IsTrue(double.IsNaN(AmmoniaBubbleDensity.Density(Temperature.FromKelvin(double.NaN)).MolesPerCubicMeter));
+        Assert.IsTrue(double.IsNaN(AmmoniaSaturationTemperature.Temperature(Pressure.FromPascal(double.NaN)).Kelvin));
     }
 }

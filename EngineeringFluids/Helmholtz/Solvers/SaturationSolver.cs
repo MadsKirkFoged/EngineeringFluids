@@ -28,7 +28,7 @@ public static class SaturationSolver
     // corresponding-states or Clausius-Clapeyron estimate, or continuation from a temperature
     // where a guess IS available) - only this seed step, not the Newton iteration itself,
     // would need to change per fluid.
-    public static SatResult SolveAtT(this Ammonia local, Temperature T)
+    public static SatResult SolveAtT<TModel>(this HelmholtzFluid<TModel> local, Temperature T) where TModel : struct, IHelmholtzModel<TModel>
     {
         Temperature Ttriple = local.TripleLiquid.Temperature;
         Temperature Tc = local.Critical.Temperature;
@@ -37,9 +37,10 @@ public static class SaturationSolver
             throw new ArgumentOutOfRangeException(nameof(T), "T must be between triple and critical for saturation.");
 
         Molarity rhoRed = local.Critical.MolarDensity;
+        Molarity rhoReducing = TModel.ReducingMolarDensity;
 
-        Molarity rhoL = BubbleDensity.Density(T);
-        Molarity rhoV = DewDensity.Density(T);
+        Molarity rhoL = TModel.BubbleDensity(T);
+        Molarity rhoV = TModel.DewDensity(T);
 
         // ln(rhoL/rhoV) of the ancillaries, the yardstick NonTrivial checks the converged dome width against (0 = no usable
         // ancillary width: both fits end at rhoc, so right at Tc they may meet or cross)
@@ -71,21 +72,16 @@ public static class SaturationSolver
         // here (as in UpdatePT's density solve) and each iterate only evaluates the delta-dependent exponentials.
         // The ideal part and the tau derivatives are not needed at all: p, ln(phi) and their density derivatives
         // depend on alphaR and its delta derivatives only.
-        double tau = (double)(local.Critical.Temperature / T);
+        double tau = (double)(TModel.ReducingTemperature / T);
         double logTau = Math.Log(tau);
-        var powCache = new ResidualHelmholtzPower.TauCache(tau, logTau);
-        var gaussianCache = new ResidualHelmholtzGaussian.TauCache(tau, logTau);
-        var gaoBCache = new ResidualHelmholtzGaoB.TauCache(tau, logTau);
+        TModel isotherm = TModel.AtTau(tau, logTau);
         MolarEnergy RT = local.GasConstant * T;
 
-        // p, ln(phi), dp/drho and rho * d ln(phi)/drho at (T, rho) - the same formulas as Ammonia's properties
+        // p, ln(phi), dp/drho and rho * d ln(phi)/drho at (T, rho) - the same formulas as HelmholtzFluid's properties
         void Branch(Molarity rho, out Pressure p, out double lnphi, out MolarEnergy dpdrho, out double rhoDlnphi)
         {
-            double delta = (double)(rho / rhoRed);
-            ResidualHelmholtzPower.alphaR_dDelta_dDelta2(delta, in powCache, out double v0, out double d10, out double d20);
-            ResidualHelmholtzGaussian.alphaR_dDelta_dDelta2(delta, in gaussianCache, out double v1, out double d11, out double d21);
-            ResidualHelmholtzGaoB.alphaR_dDelta_dDelta2(delta, in gaoBCache, out double v2, out double d12, out double d22);
-            double ar = v0 + v1 + v2, a1 = d10 + d11 + d12, a2 = d20 + d21 + d22;
+            double delta = (double)(rho / rhoReducing);
+            isotherm.ResidualDelta(delta, out double ar, out double a1, out double a2);
 
             double z = 1 + delta * a1;
             p = rho * RT * z;
@@ -212,7 +208,7 @@ public static class SaturationSolver
     // Newton on T with the Clausius-Clapeyron slope dp/dT = (s_V - s_L) / (v_V - v_L) around SolveAtT, started
     // from the SaturationTemperature ancillary. That start is already within ~1e-8 K (2e-9 relative in p), so it
     // typically takes one or two SolveAtT calls. The returned Psat is the requested pressure itself.
-    public static SatResult SolveAtP(this Ammonia local, Pressure p)
+    public static SatResult SolveAtP<TModel>(this HelmholtzFluid<TModel> local, Pressure p) where TModel : struct, IHelmholtzModel<TModel>
     {
         Pressure Ptriple = local.TripleLiquid.Pressure;
         Pressure Pc = local.Critical.Pressure;
@@ -226,7 +222,7 @@ public static class SaturationSolver
         Temperature highest = Tc - Temperature.FromKelvin(1e-9);
         MolarMass M = local.MolarMass;
 
-        Temperature T = SaturationTemperature.Temperature(p).Clamp(lowest, highest);
+        Temperature T = TModel.SaturationTemperature(p).Clamp(lowest, highest);
 
         const int maxIts = 30;
         for (int iter = 0; iter < maxIts; iter++)
@@ -239,8 +235,8 @@ public static class SaturationSolver
             if (f.Abs() <= 2e-9 * p)
                 return new SatResult(sat.T, p, sat.RhomolarL, sat.RhomolarV);
 
-            var L = new Ammonia { Temperature = T, Density = sat.RhomolarL * M };
-            var V = new Ammonia { Temperature = T, Density = sat.RhomolarV * M };
+            var L = new HelmholtzFluid<TModel> { Temperature = T, Density = sat.RhomolarL * M };
+            var V = new HelmholtzFluid<TModel> { Temperature = T, Density = sat.RhomolarV * M };
             MolarEntropy dS = V.MolarEntropy - L.MolarEntropy;
             UnknownUnit dV = 1.0 / sat.RhomolarV - 1.0 / sat.RhomolarL;
 
@@ -263,9 +259,9 @@ public static class SaturationSolver
     // (TripleLiquid/TripleVapor) do not belong to this EOS - at them it gives p = -2.6 MPa for the liquid - so the
     // triple point is solved like any other temperature (its EOS saturation pressure is 6055.8 Pa, vs the tabulated
     // 6091.2 Pa; CoolProp's own QT flash agrees with the EOS value).
-    internal static SatResult SaturationAtT(this Ammonia local, Temperature T) => local.SolveAtT(T);
+    internal static SatResult SaturationAtT<TModel>(this HelmholtzFluid<TModel> local, Temperature T) where TModel : struct, IHelmholtzModel<TModel> => local.SolveAtT(T);
 
     // The critical point as a degenerate saturation state (both phases at the critical density).
-    internal static SatResult CriticalPoint(Ammonia local)
+    internal static SatResult CriticalPoint<TModel>(HelmholtzFluid<TModel> local) where TModel : struct, IHelmholtzModel<TModel>
         => new SatResult(local.Critical.Temperature, local.Critical.Pressure, local.Critical.MolarDensity, local.Critical.MolarDensity);
 }

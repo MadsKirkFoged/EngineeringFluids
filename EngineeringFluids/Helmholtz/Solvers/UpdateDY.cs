@@ -3,27 +3,27 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using System;
 
-public static partial class Update
+internal static partial class Update
 {
     // Density + enthalpy and density + entropy. Along an isochore both h and s rise monotonically with T - through
     // the dome too (there the DT flash gives the lever-rule mixture) - so T is found with Brent's method over
     // DT flashes, between the triple point and CoolProp's search limit. Labels: CoolProp's plain single-phase rule
     // (its HSU_D flash ends with recalculate_singlephase_phase), Twophase inside the dome.
-    public static void UpdateDH(this Ammonia local, Density density, Enthalpy enthalpy)
+    public static void UpdateDH<TModel>(HelmholtzFluid<TModel> local, Density density, Enthalpy enthalpy) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (!enthalpy.HasValue())
             throw new ArgumentOutOfRangeException(nameof(enthalpy), "UpdateDH: enthalpy must be finite.");
         UpdateDY(local, density, enthalpy.JoulePerKilogram, FlashProperty.Enthalpy, nameof(UpdateDH));
     }
 
-    public static void UpdateDS(this Ammonia local, Density density, SpecificEntropy entropy)
+    public static void UpdateDS<TModel>(HelmholtzFluid<TModel> local, Density density, SpecificEntropy entropy) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (!entropy.HasValue())
             throw new ArgumentOutOfRangeException(nameof(entropy), "UpdateDS: entropy must be finite.");
         UpdateDY(local, density, entropy.JoulePerKilogramKelvin, FlashProperty.Entropy, nameof(UpdateDS));
     }
 
-    private static void UpdateDY(Ammonia local, Density density, double yTarget, FlashProperty y, string name)
+    private static void UpdateDY<TModel>(HelmholtzFluid<TModel> local, Density density, double yTarget, FlashProperty y, string name) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (!double.IsFinite(density.KilogramPerCubicMeter) || density <= Density.Zero)
             throw new ArgumentOutOfRangeException(nameof(density), $"{name}: density must be positive. D={density.KilogramPerCubicMeter} kg/m3.");
@@ -37,7 +37,7 @@ public static partial class Update
             return (Read(local, y) - yTarget) / yScale;
         }
 
-        double lo = local.TripleLiquid.Temperature.Kelvin, hi = ExactFlashTmax.Kelvin;
+        double lo = local.TripleLiquid.Temperature.Kelvin, hi = ExactFlashTmax<TModel>().Kelvin;
         double flo = Residual(lo), fhi = Residual(hi);
         if (Math.Sign(flo) == Math.Sign(fhi))
             throw new InvalidOperationException(

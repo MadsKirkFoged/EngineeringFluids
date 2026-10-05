@@ -3,15 +3,15 @@ using EngineeringFluids.Helmholtz;
 using EngineeringUnits.Fast;
 using static EngineeringFluids.Helmholtz.Phase;
 
-public static partial class Update
+internal static partial class Update
 {
-    public static void UpdatePT(this Ammonia local, Pressure pTarget, Temperature t)
+    public static void UpdatePT<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, Temperature t) where TModel : struct, IHelmholtzModel<TModel>
         => UpdatePTCore(local, pTarget, t, Phases.Unknown, strictHint: false);
 
-    public static void UpdatePT(this Ammonia local, Pressure pTarget, Temperature t, Phases phaseHint)
+    public static void UpdatePT<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, Temperature t, Phases phaseHint) where TModel : struct, IHelmholtzModel<TModel>
         => UpdatePTCore(local, pTarget, t, phaseHint, strictHint: true);
 
-    private static void UpdatePTCore(Ammonia local, Pressure pTarget, Temperature t, Phases phaseHint, bool strictHint)
+    private static void UpdatePTCore<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, Temperature t, Phases phaseHint, bool strictHint) where TModel : struct, IHelmholtzModel<TModel>
     {
 
         // Match CoolProp behavior: PT sets single-phase state and Q=-1
@@ -58,7 +58,7 @@ public static partial class Update
     // CoolProp's label for a PT state (T_phase_determination_pure_or_pseudopure with P given): above Tc by
     // P vs Pc, exactly at Tc by P vs Pc (including the critical point itself), below Tc SupercriticalLiquid
     // above Pc and otherwise liquid/gas from the saturation pressure (the solver's own branch).
-    private static Phases PhaseAfterPT(Ammonia a, Temperature T, Pressure p, Phases solverBranch)
+    private static Phases PhaseAfterPT<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure p, Phases solverBranch) where TModel : struct, IHelmholtzModel<TModel>
     {
         Temperature Tc = a.Critical.Temperature;
         Pressure Pc = a.Critical.Pressure;
@@ -76,14 +76,14 @@ public static partial class Update
     /// Cheap phase discrimination for pure fluids using psat(T) ancillary.
     /// Returns Gas/Liquid/Supercritical/Twophase.
     /// </summary>
-    private static Phases DeterminePhaseCheapPure(Ammonia a, Temperature T, Pressure p)
+    private static Phases DeterminePhaseCheapPure<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure p) where TModel : struct, IHelmholtzModel<TModel>
     {
         Temperature Tc = a.Critical.Temperature;
         if (T >= Tc)
             return Phases.Supercritical;
 
         // Like CoolProp: near triple, phase determination is tricky; we still use psat(T) but keep a tight two-phase band. [1](https://coolprop.org/_static/doxygen/html/_helmholtz_e_o_s_mixture_backend_8cpp_source.html)
-        Pressure psat = SaturationPressure.Pressure(T);
+        Pressure psat = TModel.SaturationPressure(T);
 
         // Two-phase ambiguity band. Start tight; widen slightly only if you see false positives.
         double rel = (double)((p - psat).Abs() / Pressure.Max(psat, Pressure.FromPascal(1.0)));
@@ -96,7 +96,7 @@ public static partial class Update
     /// <summary>
     /// Phase-aware molar density guess.
     /// </summary>
-    private static Molarity GuessRhoMolar(Ammonia a, Temperature T, Pressure p, Phases phase, out Molarity? rhoDewAncillary)
+    private static Molarity GuessRhoMolar<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure p, Phases phase, out Molarity? rhoDewAncillary) where TModel : struct, IHelmholtzModel<TModel>
     {
         rhoDewAncillary = null;
 
@@ -128,7 +128,7 @@ public static partial class Update
             // [benchmark-guided]
             if (T >= a.TripleLiquid.Temperature && T < a.Critical.Temperature - TemperatureMargin)
             {
-                Molarity rhoL = BubbleDensity.Density(T);
+                Molarity rhoL = TModel.BubbleDensity(T);
                 if (rhoL.HasValue() && rhoL.IsAboveZero())
                     return Molarity.Max(Molarity.FromMolesPerCubicMeter(1e-12), Molarity.Min(rhoL, 20.0 * a.Critical.MolarDensity));
             }
@@ -150,7 +150,7 @@ public static partial class Update
     /// Solve rhomolar from (T,P) for a single-phase branch using safeguarded Newton + bisection fallback.
     /// Mirrors CoolProp's "Newton-first, bounded fallback" philosophy. [1](https://coolprop.org/_static/doxygen/html/_helmholtz_e_o_s_mixture_backend_8cpp_source.html)
     /// </summary>
-    private static Molarity SolveRhoMolar_TP(Ammonia a, Temperature T, Pressure pTarget, Phases phase, Molarity rhoGuess, Molarity? rhoDewAncillary = null)
+    private static Molarity SolveRhoMolar_TP<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure pTarget, Phases phase, Molarity rhoGuess, Molarity? rhoDewAncillary = null) where TModel : struct, IHelmholtzModel<TModel>
     {
         Molarity rhoRed = a.Critical.MolarDensity;
 
@@ -175,7 +175,7 @@ public static partial class Update
                 // guess instead of evaluating the same ancillary polynomial a second time.
                 Molarity rhoDew = rhoDewAncillary is { } cached && cached.HasValue() && cached.IsAboveZero()
                     ? cached
-                    : DewDensity.Density(T);
+                    : TModel.DewDensity(T);
                 if (rhoDew.HasValue() && rhoDew.IsAboveZero())
                 {
                     // Small safety factor tolerates ancillary/EOS mismatch right at the dome.
@@ -195,22 +195,18 @@ public static partial class Update
         // Residual scaled by pTarget (CoolProp often uses scaled residuals in solver wrappers; see DP residual example). [1](https://coolprop.org/_static/doxygen/html/_helmholtz_e_o_s_mixture_backend_8cpp_source.html)
         static double Resid(Pressure pEOS, Pressure pTarget) => (double)((pEOS - pTarget) / pTarget);
 
-        Temperature TcLocal = a.Critical.Temperature;
+        Molarity rhoReducing = TModel.ReducingMolarDensity;
         MolarEntropy RGas = a.GasConstant;
 
-        // T (and hence tau = Tc/T) is fixed for this whole density solve - only delta
-        // (i.e. rho) changes between Newton iterations. Each residual class's tau^t /
-        // exp(-beta*(tau-gamma)^2) terms were previously recomputed from scratch on every
-        // iteration even though they never change; precomputing them once here removes
-        // ~30 Math.Exp/Math.Log calls per Newton step (3 residual classes x up to 20
-        // iterations otherwise). [benchmark-guided]
-        // logTau is likewise shared by all three caches below - computing it once here
-        // instead of once per cache constructor saves 2 redundant Math.Log calls per call.
-        double tauFixed = (double)(TcLocal / T);
+        // T (and hence tau = Tr/T) is fixed for this whole density solve - only delta
+        // (i.e. rho) changes between Newton iterations. Each residual term's tau^t /
+        // exp(-beta*(tau-gamma)^2) factors were previously recomputed from scratch on every
+        // iteration even though they never change; the model's isotherm evaluator computes
+        // them once here (for ammonia that removes ~30 Math.Exp/Math.Log calls per Newton
+        // step, 3 residual classes x up to 20 iterations otherwise). [benchmark-guided]
+        double tauFixed = (double)(TModel.ReducingTemperature / T);
         double logTauFixed = Math.Log(tauFixed);
-        var powTauCache = new ResidualHelmholtzPower.TauCache(tauFixed, logTauFixed);
-        var gaussianTauCache = new ResidualHelmholtzGaussian.TauCache(tauFixed, logTauFixed);
-        var gaoBTauCache = new ResidualHelmholtzGaoB.TauCache(tauFixed, logTauFixed);
+        TModel isotherm = TModel.AtTau(tauFixed, logTauFixed);
 
         // Fused (P, dP/drho) evaluation for the Newton loop. The loop needs both
         // alphaR_dDelta and alphaR_dDelta2 every iteration; calling them as two
@@ -221,14 +217,9 @@ public static partial class Update
         // (the caller sets the final state from the returned rho anyway). [benchmark-guided]
         void EvalPressure(Molarity rho_, out Pressure pEOS_, out MolarEnergy dpdrho_)
         {
-            double delta = (double)(rho_ / rhoRed);
+            double delta = (double)(rho_ / rhoReducing);
 
-            ResidualHelmholtzPower.alphaR_dDelta_dDelta2(delta, in powTauCache, out double p1, out double p2);
-            ResidualHelmholtzGaussian.alphaR_dDelta_dDelta2(delta, in gaussianTauCache, out double g1, out double g2);
-            ResidualHelmholtzGaoB.alphaR_dDelta_dDelta2(delta, in gaoBTauCache, out double b1, out double b2);
-
-            double dDelta = p1 + g1 + b1;
-            double dDelta2 = p2 + g2 + b2;
+            isotherm.ResidualDelta(delta, out double dDelta, out double dDelta2);
 
             MolarEnergy RT = RGas * T;
             pEOS_ = rho_ * RT * (1.0 + delta * dDelta);
@@ -382,14 +373,14 @@ public static partial class Update
             throw new InvalidOperationException($"UpdatePT: density bisection did not converge. T={T.Kelvin} K, P={pTarget.Pascal} Pa.");
         return last;
 
-        static void SetState(Ammonia a, Temperature T, Molarity rhomolar)
+        static void SetState(HelmholtzFluid<TModel> a, Temperature T, Molarity rhomolar)
         {
             a.Temperature = T;
             a.Density = rhomolar * a.MolarMass;
         }
 
 
-        static bool TryBracket(Ammonia a, Temperature T, Pressure pTarget, Molarity rhoMin, Molarity rhoMax,
+        static bool TryBracket(HelmholtzFluid<TModel> a, Temperature T, Pressure pTarget, Molarity rhoMin, Molarity rhoMax,
             out Molarity lo, out Molarity hi, out double fLo, out double fHi)
         {
             lo = rhoMin;

@@ -3,13 +3,13 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using System;
 
-public static partial class Update
+internal static partial class Update
 {
     // Enthalpy + entropy, the way CoolProp's HS flash does it: along an isentrope h rises monotonically with T
     // (dh = v dp there, and p rises with T), so T is found with Brent's method over TS flashes between the triple
     // point and the EOS's maximum temperature. Like CoolProp, inputs that would need a higher temperature fail.
     // Labels come from the final TS flash.
-    public static void UpdateHS(this Ammonia local, Enthalpy enthalpy, SpecificEntropy entropy)
+    public static void UpdateHS<TModel>(HelmholtzFluid<TModel> local, Enthalpy enthalpy, SpecificEntropy entropy) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (!enthalpy.HasValue())
             throw new ArgumentOutOfRangeException(nameof(enthalpy), "UpdateHS: enthalpy must be finite.");

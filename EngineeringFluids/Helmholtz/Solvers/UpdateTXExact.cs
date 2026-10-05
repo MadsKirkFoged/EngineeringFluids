@@ -3,7 +3,7 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using System;
 
-public static partial class Update
+internal static partial class Update
 {
     // Exact (EOS-based) counterpart to UpdateTX.cs: instead of reading rhoL/rhoV/Psat off
     // the ancillary tables, this solves the real phase-equilibrium conditions (equal pressure,
@@ -17,7 +17,7 @@ public static partial class Update
     // Above ~405.13 K CoolProp's own saturation solver goes wrong (non-monotonic, then garbage
     // at 405.17 K and a native crash), so there is no CoolProp reference that close; the Gao
     // dome itself continues to Tc (checked by continuation, see the ancillary tables' remarks).
-    public static void UpdateTXExact(this Ammonia local, Temperature tTarget, double quality)
+    public static void UpdateTXExact<TModel>(HelmholtzFluid<TModel> local, Temperature tTarget, double quality) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (double.IsNaN(quality) || quality < 0.0 || quality > 1.0)
             throw new ArgumentOutOfRangeException(nameof(quality), "Quality must be in [0,1].");
@@ -35,6 +35,6 @@ public static partial class Update
     }
 
     // Alias to match SharpFluids naming (Quality, Temperature) - see UpdateTX.cs's UpdateXT.
-    public static void UpdateXTExact(this Ammonia local, double quality, Temperature tTarget)
+    public static void UpdateXTExact<TModel>(HelmholtzFluid<TModel> local, double quality, Temperature tTarget) where TModel : struct, IHelmholtzModel<TModel>
         => UpdateTXExact(local, tTarget, quality);
 }

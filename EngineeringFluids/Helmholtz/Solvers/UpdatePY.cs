@@ -4,7 +4,7 @@ using EngineeringUnits.Fast;
 using System;
 using static EngineeringFluids.Helmholtz.Phase;
 
-public static partial class Update
+internal static partial class Update
 {
     // Temperature search limits shared by the single-phase (P,H) and (P,S) flashes.
     private static readonly Temperature FlashTmax = Temperature.FromKelvin(2500.0);
@@ -16,7 +16,7 @@ public static partial class Update
 
     // The exact (CoolProp-compatible) flashes search up to 1.5 x the EOS's maximum temperature, as CoolProp's
     // own P+H/P+S flash does (HSU_P_flash), so both reject the same out-of-range inputs.
-    private static readonly Temperature ExactFlashTmax = Temperature.FromKelvin(1.5 * 725.0);
+    private static Temperature ExactFlashTmax<TModel>() where TModel : struct, IHelmholtzModel<TModel> => 1.5 * TModel.LimitTemperatureMax;
 
     // Once a bisection has pinned the root's temperature to 1e-12 K, a residual this small is the inner density
     // solve's noise (near the critical point h and s are extremely sensitive to density), not a wrong state.
@@ -69,7 +69,7 @@ public static partial class Update
     //
     // A target within 50 J/kg of either end of the dome counts as two-phase (see the buffer below), so a
     // state just outside the dome comes back as saturated liquid/vapor. UpdatePHExact has no such buffer.
-    public static void UpdatePH(this Ammonia local, Pressure pTarget, Enthalpy hTarget)
+    public static void UpdatePH<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, Enthalpy hTarget) where TModel : struct, IHelmholtzModel<TModel>
     {
         ValidatePY(pTarget, hTarget.JoulePerKilogram, FlashProperty.Enthalpy, nameof(hTarget), nameof(UpdatePH));
         UpdatePY(local, pTarget, hTarget.JoulePerKilogram, FlashProperty.Enthalpy, exact: false, nameof(UpdatePH));
@@ -80,7 +80,7 @@ public static partial class Update
     // fallback for the bracket-collapse failure mode already found and fixed there). Entropy is monotonic
     // increasing in T at fixed P away from phase instabilities (dS/dT|P = Cp/T > 0), same as enthalpy
     // (dH/dT|P = Cp > 0), so the identical bracketing/root-find shape applies unchanged.
-    public static void UpdatePS(this Ammonia local, Pressure pTarget, SpecificEntropy sTarget)
+    public static void UpdatePS<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, SpecificEntropy sTarget) where TModel : struct, IHelmholtzModel<TModel>
     {
         ValidatePY(pTarget, sTarget.JoulePerKilogramKelvin, FlashProperty.Entropy, nameof(sTarget), nameof(UpdatePS));
         UpdatePY(local, pTarget, sTarget.JoulePerKilogramKelvin, FlashProperty.Entropy, exact: false, nameof(UpdatePS));
@@ -90,14 +90,14 @@ public static partial class Update
     // ancillary fits, with no buffer around the dome and CoolProp's temperature limits - so it matches CoolProp
     // (and SharpFluids) to ~1e-10 in two-phase too, right up to the critical point. Costs a few SolveAtT calls
     // more than UpdatePH when the pressure is below Pc.
-    public static void UpdatePHExact(this Ammonia local, Pressure pTarget, Enthalpy hTarget)
+    public static void UpdatePHExact<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, Enthalpy hTarget) where TModel : struct, IHelmholtzModel<TModel>
     {
         ValidatePY(pTarget, hTarget.JoulePerKilogram, FlashProperty.Enthalpy, nameof(hTarget), nameof(UpdatePHExact));
         UpdatePY(local, pTarget, hTarget.JoulePerKilogram, FlashProperty.Enthalpy, exact: true, nameof(UpdatePHExact));
     }
 
     // Like UpdatePS, with the two-phase part solved exactly - see UpdatePHExact.
-    public static void UpdatePSExact(this Ammonia local, Pressure pTarget, SpecificEntropy sTarget)
+    public static void UpdatePSExact<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, SpecificEntropy sTarget) where TModel : struct, IHelmholtzModel<TModel>
     {
         ValidatePY(pTarget, sTarget.JoulePerKilogramKelvin, FlashProperty.Entropy, nameof(sTarget), nameof(UpdatePSExact));
         UpdatePY(local, pTarget, sTarget.JoulePerKilogramKelvin, FlashProperty.Entropy, exact: true, nameof(UpdatePSExact));
@@ -112,13 +112,13 @@ public static partial class Update
     }
 
     // The property being matched, in SI (J/kg or J/kg/K). Plain doubles because one solver serves both.
-    private static double Read(Ammonia a, FlashProperty y)
+    private static double Read<TModel>(HelmholtzFluid<TModel> a, FlashProperty y) where TModel : struct, IHelmholtzModel<TModel>
         => y == FlashProperty.Enthalpy ? a.Enthalpy.JoulePerKilogram : a.Entropy.JoulePerKilogramKelvin;
 
     private static string Describe(FlashProperty y, double value)
         => y == FlashProperty.Enthalpy ? $"h={value} J/kg" : $"s={value} J/kg/K";
 
-    private static void UpdatePY(Ammonia local, Pressure pTarget, double yTarget, FlashProperty y, bool exact, string name)
+    private static void UpdatePY<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, double yTarget, FlashProperty y, bool exact, string name) where TModel : struct, IHelmholtzModel<TModel>
     {
         local.ClearTwoPhase();
 
@@ -128,7 +128,7 @@ public static partial class Update
         MolarMass M = local.MolarMass;
 
         Temperature Tmin = exact ? Ttriple : Ttriple + FlashTripleMargin;
-        Temperature Tmax = exact ? ExactFlashTmax : FlashTmax;
+        Temperature Tmax = exact ? ExactFlashTmax<TModel>() : FlashTmax;
         Temperature domeMargin = exact ? Temperature.Zero : FlashDomeMargin;
 
         // Narrowest dome still treated as one, and the buffer around it (fast mode only)
@@ -138,7 +138,7 @@ public static partial class Update
         bool subcritical = pTarget < Pc;
         Temperature Tsat = Temperature.FromKelvin(double.NaN);
         double yL = double.NaN, yV = double.NaN;
-        Ammonia? satL = null, satV = null;
+        HelmholtzFluid<TModel>? satL = null, satV = null;
         bool sawDome = false;
 
         if (subcritical)
@@ -158,8 +158,8 @@ public static partial class Update
                 // near q~0: the reciprocal specific-volume mixing rule is very sensitive to a
                 // small quality error there (1/rhoV >> 1/rhoL). Evaluating yL/yV the same way
                 // the final state will be reported keeps this self-consistent. [benchmark-guided]
-                satL = new Ammonia { Temperature = Tsat, Density = sat.RhomolarL * M };
-                satV = new Ammonia { Temperature = Tsat, Density = sat.RhomolarV * M };
+                satL = new HelmholtzFluid<TModel> { Temperature = Tsat, Density = sat.RhomolarL * M };
+                satV = new HelmholtzFluid<TModel> { Temperature = Tsat, Density = sat.RhomolarV * M };
                 yL = Read(satL, y);
                 yV = Read(satV, y);
                 double dy = yV - yL;
@@ -293,7 +293,7 @@ public static partial class Update
             haveGuess = false;
         }
 
-        bool TryNewtonT(Ammonia saturated, double ySat)
+        bool TryNewtonT(HelmholtzFluid<TModel> saturated, double ySat)
         {
             const double tolNewton = 1e-9; // same residual test as the Illinois search
             double scale = Math.Max(Math.Abs(yTarget), 1.0);
@@ -427,17 +427,17 @@ public static partial class Update
     }
 
     // Fast mode's saturation: the ancillary tables, and none within the last millikelvin below Tc (see UpdatePX)
-    private static SaturationSolver.SatResult? AncillarySaturation(Ammonia local, Pressure p)
+    private static SaturationSolver.SatResult? AncillarySaturation<TModel>(HelmholtzFluid<TModel> local, Pressure p) where TModel : struct, IHelmholtzModel<TModel>
     {
-        Temperature Tsat = SaturationTemperature.Temperature(p);
+        Temperature Tsat = TModel.SaturationTemperature(p);
         if (local.Critical.Temperature - Tsat < CriticalMargin)
             return null;
-        return new SaturationSolver.SatResult(Tsat, p, BubbleDensity.Density(Tsat), DewDensity.Density(Tsat));
+        return new SaturationSolver.SatResult(Tsat, p, TModel.BubbleDensity(Tsat), TModel.DewDensity(Tsat));
     }
 
     // Exact mode's saturation: solved against the EOS, which converges to within 6 microK of Tc (tested); if it fails
     // closer than that, the dome is too narrow to matter and the single-phase search covers it, as in fast mode.
-    private static SaturationSolver.SatResult? TrySolveAtP(Ammonia local, Pressure p)
+    private static SaturationSolver.SatResult? TrySolveAtP<TModel>(HelmholtzFluid<TModel> local, Pressure p) where TModel : struct, IHelmholtzModel<TModel>
     {
         try
         {
@@ -451,10 +451,10 @@ public static partial class Update
 
     // A stable liquid at p > psat(T) is always at least as dense as the saturated liquid, so a liquid-branch
     // root well below the bubble density is a spurious root of the EOS's unstable loop.
-    private static bool IsPlausibleRoot(Ammonia a, Temperature T, Phases phase, Molarity rhomolar)
+    private static bool IsPlausibleRoot<TModel>(HelmholtzFluid<TModel> a, Temperature T, Phases phase, Molarity rhomolar) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (phase != Phases.Liquid || T < a.TripleLiquid.Temperature || T >= a.Critical.Temperature - TemperatureMargin)
             return true;
-        return rhomolar >= (1 - 1e-3) * BubbleDensity.Density(T);
+        return rhomolar >= (1 - 1e-3) * TModel.BubbleDensity(T);
     }
 }

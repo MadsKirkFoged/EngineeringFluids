@@ -4,7 +4,7 @@ using EngineeringUnits.Fast;
 using System;
 using static EngineeringFluids.Helmholtz.Phase;
 
-public static partial class Update
+internal static partial class Update
 {
     // Density + temperature: the EOS is explicit in (T, rho), so the only work is deciding whether the state is
     // inside the dome. Below Tc that uses the exact saturated densities at T (SolveAtT), like CoolProp: below the
@@ -13,7 +13,7 @@ public static partial class Update
     // state CoolProp puts exactly on the saturation line is found on it here too.
     //
     // Labels: CoolProp's plain single-phase rule (its DT flash labels are recalculated with it afterwards).
-    public static void UpdateDT(this Ammonia local, Density density, Temperature temperature)
+    public static void UpdateDT<TModel>(HelmholtzFluid<TModel> local, Density density, Temperature temperature) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (!double.IsFinite(density.KilogramPerCubicMeter) || density <= Density.Zero)
             throw new ArgumentOutOfRangeException(nameof(density), $"UpdateDT: density must be positive. D={density.KilogramPerCubicMeter} kg/m3.");
@@ -26,7 +26,7 @@ public static partial class Update
     }
 
     // The DT flash itself, also the inner evaluator of the DH and DS flashes
-    private static void SetDT(Ammonia local, Density density, Temperature T)
+    private static void SetDT<TModel>(HelmholtzFluid<TModel> local, Density density, Temperature T) where TModel : struct, IHelmholtzModel<TModel>
     {
         Temperature Tc = local.Critical.Temperature;
         Molarity rhoc = local.Critical.MolarDensity;
@@ -49,7 +49,7 @@ public static partial class Update
 
     // Exact saturation at T, including the triple point. SolveAtT converges to within 6 microK of Tc (tested); if it
     // fails closer than that, the dome is too narrow to resolve and the state is treated as single-phase (null).
-    private static SaturationSolver.SatResult? TrySaturationAtT(Ammonia local, Temperature T)
+    private static SaturationSolver.SatResult? TrySaturationAtT<TModel>(HelmholtzFluid<TModel> local, Temperature T) where TModel : struct, IHelmholtzModel<TModel>
     {
         try
         {

@@ -1,3 +1,4 @@
+using EngineeringFluids.Helmholtz.Ancillary;
 using EngineeringFluids.Fluids;
 using EngineeringUnits.Fast;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -127,10 +128,10 @@ public class CoolPropOracle_UpdatePX_Tests
         // The ancillary tables track the EOS dome to within 1 mK of Tc (was 1 K with the old float fits), where even
         // the exact densities become ill-conditioned; UpdatePX rejects only that last millikelvin.
         var a = new Ammonia();
-        Pressure pLastMilliKelvin = SaturationPressure.Pressure(Temperature.FromKelvin(Tc - 0.0005));
+        Pressure pLastMilliKelvin = AmmoniaSaturationPressure.Pressure(Temperature.FromKelvin(Tc - 0.0005));
         Assert.ThrowsException<InvalidOperationException>(() => a.UpdatePX(pLastMilliKelvin, 0.5));
 
-        foreach (double p in new[] { Pc * 0.995, SaturationPressure.Pressure(Temperature.FromKelvin(Tc - 0.005)).Pascal })
+        foreach (double p in new[] { Pc * 0.995, AmmoniaSaturationPressure.Pressure(Temperature.FromKelvin(Tc - 0.005)).Pascal })
         {
             var fast = new Ammonia();
             fast.UpdatePX(Pressure.FromPascal(p), 0.5);

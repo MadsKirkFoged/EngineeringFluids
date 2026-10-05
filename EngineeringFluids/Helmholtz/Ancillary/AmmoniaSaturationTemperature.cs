@@ -1,8 +1,10 @@
 using EngineeringUnits.Fast;
 using System;
 
+namespace EngineeringFluids.Helmholtz.Ancillary;
+
 /// <summary>
-/// Saturation temperature of ammonia as a function of pressure: the inverse of <see cref="SaturationPressure"/>, fitted
+/// Saturation temperature of ammonia as a function of pressure: the inverse of <see cref="AmmoniaSaturationPressure"/>, fitted
 /// directly instead of solved. Below 2^23 Pa (8.39 MPa) the segments are 4 per octave of p; above it
 /// 4 per octave of pi = 1 - p/pc down to 2^-12, so they shrink toward the critical point. Degree 6,
 /// see <see cref="AncillaryTable"/>.
@@ -16,7 +18,7 @@ using System;
 /// Gao et al. 2020 dome itself was followed by continuation (2x2 Newton on equal p and g, geometric steps in theta)
 /// up to its critical point (Tc = 405.56 K, rhoc = 13696 mol/m3, p = 11363391.16 Pa).
 /// </summary>
-public static class SaturationTemperature
+public static class AmmoniaSaturationTemperature
 {
     // EOS saturation pressure at Ttriple and at the critical point (Pa)
     internal const double PressureMin = 6055.81357399642;

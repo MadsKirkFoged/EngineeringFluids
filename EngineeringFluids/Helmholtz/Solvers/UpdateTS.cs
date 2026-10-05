@@ -4,7 +4,7 @@ using EngineeringUnits.Fast;
 using System;
 using static EngineeringFluids.Helmholtz.Phase;
 
-public static partial class Update
+internal static partial class Update
 {
     // Temperature + entropy. Below Tc the exact saturation state at T decides first: an entropy between the
     // saturated liquid and vapor entropies is two-phase. Otherwise s falls monotonically with density along the
@@ -15,7 +15,7 @@ public static partial class Update
     // Labels: CoolProp's plain single-phase rule (its TS flash labels are recalculated with it afterwards). An entropy
     // within DomeEdgeBand of a saturated entropy counts as saturated. Exactly at Tc CoolProp has no TS flash, and
     // neither has this.
-    public static void UpdateTS(this Ammonia local, Temperature temperature, SpecificEntropy entropy)
+    public static void UpdateTS<TModel>(HelmholtzFluid<TModel> local, Temperature temperature, SpecificEntropy entropy) where TModel : struct, IHelmholtzModel<TModel>
     {
         if (!entropy.HasValue())
             throw new ArgumentOutOfRangeException(nameof(entropy), "UpdateTS: entropy must be finite.");
@@ -30,7 +30,7 @@ public static partial class Update
     }
 
     // The TS flash itself, also the inner evaluator of the HS flash
-    private static void SetTS(Ammonia local, Temperature T, SpecificEntropy entropy)
+    private static void SetTS<TModel>(HelmholtzFluid<TModel> local, Temperature T, SpecificEntropy entropy) where TModel : struct, IHelmholtzModel<TModel>
     {
         MolarMass M = local.MolarMass;
         Molarity rhoc = local.Critical.MolarDensity;
@@ -41,8 +41,8 @@ public static partial class Update
 
         if (T < local.Critical.Temperature && TrySaturationAtT(local, T) is SaturationSolver.SatResult sat)
         {
-            double sL = new Ammonia { Temperature = T, Density = sat.RhomolarL * M }.Entropy.JoulePerKilogramKelvin;
-            double sV = new Ammonia { Temperature = T, Density = sat.RhomolarV * M }.Entropy.JoulePerKilogramKelvin;
+            double sL = new HelmholtzFluid<TModel> { Temperature = T, Density = sat.RhomolarL * M }.Entropy.JoulePerKilogramKelvin;
+            double sV = new HelmholtzFluid<TModel> { Temperature = T, Density = sat.RhomolarV * M }.Entropy.JoulePerKilogramKelvin;
             double band = DomeEdgeBand * (sV - sL);
 
             if (sTarget >= sL - band && sTarget <= sV + band)
