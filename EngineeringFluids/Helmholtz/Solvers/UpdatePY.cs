@@ -8,7 +8,6 @@ internal static partial class Update
 {
     // Temperature search limits shared by the single-phase (P,H) and (P,S) flashes.
     private static readonly Temperature FlashTmax = Temperature.FromKelvin(2500.0);
-    private static readonly Temperature FlashTripleMargin = Temperature.FromKelvin(1e-3);
     private static readonly Temperature FlashDomeMargin = Temperature.FromKelvin(1e-4);
     private static readonly Temperature FlashTwoPhaseNudge = Temperature.FromKelvin(1e-3);
     private static readonly Temperature FlashBracketCollapse = Temperature.FromKelvin(1e-9);
@@ -115,6 +114,16 @@ internal static partial class Update
     private static double Read<TModel>(HelmholtzFluid<TModel> a, FlashProperty y) where TModel : struct, IHelmholtzModel<TModel>
         => y == FlashProperty.Enthalpy ? a.Enthalpy.JoulePerKilogram : a.Entropy.JoulePerKilogramKelvin;
 
+    // The scale of a flash's relative residual: the target itself, but never below 1% of the fluid's own energy (R Tc / M) or
+    // entropy (R / M) scale. A fixed 1 J/kg floor is below the rounding noise of h and s where they cross zero - IAPWS-95
+    // puts both at zero at the triple point, which liquid water reaches.
+    private static double ResidualScale<TModel>(FlashProperty y, double yTarget) where TModel : struct, IHelmholtzModel<TModel>
+    {
+        double rOverM = TModel.GasConstant.JoulePerMoleKelvin / TModel.MolarMass.KilogramPerMole;
+        double floor = 0.01 * (y == FlashProperty.Enthalpy ? rOverM * TModel.Critical.Temperature.Kelvin : rOverM);
+        return Math.Max(Math.Abs(yTarget), floor);
+    }
+
     private static string Describe(FlashProperty y, double value)
         => y == FlashProperty.Enthalpy ? $"h={value} J/kg" : $"s={value} J/kg/K";
 
@@ -127,7 +136,8 @@ internal static partial class Update
         Temperature Ttriple = local.TripleLiquid.Temperature;
         MolarMass M = local.MolarMass;
 
-        Temperature Tmin = exact ? Ttriple : Ttriple + FlashTripleMargin;
+        // Both modes reach the triple point itself (SharpFluids clamps to it as LimitTemperatureMin, so states there are asked for)
+        Temperature Tmin = Ttriple;
         Temperature Tmax = exact ? ExactFlashTmax<TModel>() : FlashTmax;
         Temperature domeMargin = exact ? Temperature.Zero : FlashDomeMargin;
 
@@ -296,7 +306,7 @@ internal static partial class Update
         bool TryNewtonT(HelmholtzFluid<TModel> saturated, double ySat)
         {
             const double tolNewton = 1e-9; // same residual test as the Illinois search
-            double scale = Math.Max(Math.Abs(yTarget), 1.0);
+            double scale = ResidualScale<TModel>(y, yTarget);
             double cpSat = saturated.Cp.JoulePerKilogramKelvin;
             double dySat = yTarget - ySat;
             Temperature T = y == FlashProperty.Enthalpy
@@ -328,6 +338,17 @@ internal static partial class Update
         double flo = EvalWarm(lo) - yTarget;
         double fhi = EvalWarm(hi) - yTarget;
 
+        // A target at an end of the bracket (a state at exactly the triple point) is that end, whatever the sign of its
+        // rounding-sized residual
+        double endTol = 1e-9 * ResidualScale<TModel>(y, yTarget);
+        if (Math.Abs(flo) <= endTol)
+        {
+            EvalWarm(lo);
+            return;
+        }
+        if (Math.Abs(fhi) <= endTol)
+            return;
+
         if (Math.Sign(flo) == Math.Sign(fhi))
             throw new InvalidOperationException(
                 $"{name}: could not bracket a single-phase solution in [{lo.Kelvin:G6} K, {hi.Kelvin:G6} K]. " +
@@ -348,7 +369,7 @@ internal static partial class Update
         // independently correct; only the OUTER root-find had stopped too early.]
         const int maxIts = 80;
         const double tolRel = 1e-9;
-        double yScale = Math.Max(Math.Abs(yTarget), 1.0);
+        double yScale = ResidualScale<TModel>(y, yTarget);
         int side = 0;
         Temperature a = lo, b = hi;
         double fa = flo, fb = fhi;

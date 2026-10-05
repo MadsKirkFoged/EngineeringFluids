@@ -29,7 +29,7 @@ internal static partial class Update
             throw new ArgumentOutOfRangeException(nameof(density), $"{name}: density must be positive. D={density.KilogramPerCubicMeter} kg/m3.");
 
         local.ClearTwoPhase();
-        double yScale = Math.Max(Math.Abs(yTarget), 1.0);
+        double yScale = ResidualScale<TModel>(y, yTarget);
 
         double Residual(double TK)
         {
@@ -39,6 +39,15 @@ internal static partial class Update
 
         double lo = local.TripleLiquid.Temperature.Kelvin, hi = ExactFlashTmax<TModel>().Kelvin;
         double flo = Residual(lo), fhi = Residual(hi);
+
+        // A target at the triple point is that end of the bracket
+        if (Math.Abs(flo) <= 1e-9)
+        {
+            Residual(lo);
+            if (local.Quality < 0)
+                local.SetPhase(local.SinglePhaseLabel());
+            return;
+        }
         if (Math.Sign(flo) == Math.Sign(fhi))
             throw new InvalidOperationException(
                 $"{name}: could not bracket a solution in [{lo:G6} K, {hi:G6} K]. D={density.KilogramPerCubicMeter} kg/m3, {Describe(y, yTarget)} is likely outside the supported range.");

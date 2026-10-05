@@ -121,10 +121,10 @@ public readonly struct WaterModel : IHelmholtzModel<WaterModel>
     // ---------------------------
     // Saturation ancillaries
     // ---------------------------
-    public static Pressure SaturationPressure(Temperature t) => WaterAncillary.SaturationPressure(t);
-    public static Temperature SaturationTemperature(Pressure p) => WaterAncillary.SaturationTemperature(p);
-    public static Molarity BubbleDensity(Temperature t) => WaterAncillary.BubbleDensity(t);
-    public static Molarity DewDensity(Temperature t) => WaterAncillary.DewDensity(t);
+    public static Pressure SaturationPressure(Temperature t) => WaterSaturationPressure.Pressure(t);
+    public static Temperature SaturationTemperature(Pressure p) => WaterSaturationTemperature.Temperature(p);
+    public static Molarity BubbleDensity(Temperature t) => WaterBubbleDensity.Density(t);
+    public static Molarity DewDensity(Temperature t) => WaterDewDensity.Density(t);
 
     // ---------------------------
     // Transport

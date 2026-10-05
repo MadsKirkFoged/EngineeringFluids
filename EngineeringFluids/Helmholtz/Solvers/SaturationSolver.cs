@@ -65,6 +65,8 @@ public static class SaturationSolver
         // still far tighter than any practical need (ln(phi) resolved to 10 digits) and clears
         // that floor everywhere tested. [benchmark-guided]
         const double tolLnPhi = 1e-10;
+        // Headroom over the measured noise of the EOS (the measurement is a maximum over 64 samples, not a bound)
+        const double NoiseMargin = 4;
         // ln(rhoL/rhoV) below which the dome counts as narrow (rhoL/rhoV < 1.105, T within ~9 mK of Tc)
         const double NarrowDome = 0.1;
 
@@ -109,7 +111,11 @@ public static class SaturationSolver
             Pressure F1 = pL - pV;
             double F2 = lnphiL - lnphiV;
 
-            bool residualsConverged = F1.Abs() < tolPRel * pV && Math.Abs(F2) < tolLnPhi;
+            // Never tighter than the rounding noise of the liquid's p and ln(phi) (see ModelLimits.LiquidPressureNoise)
+            Pressure tolP = Pressure.Max(tolPRel * pV, NoiseMargin * ModelLimits<TModel>.LiquidPressureNoise * rhoL * RT);
+            double tolLn = Math.Max(tolLnPhi, NoiseMargin * ModelLimits<TModel>.LiquidLnPhiNoise / Math.Abs((double)(pL / (rhoL * RT))));
+
+            bool residualsConverged = F1.Abs() < tolP && Math.Abs(F2) < tolLn;
             if (residualsConverged && w > NarrowDome)
             {
                 Pressure psat = 0.5 * (pL + pV);
@@ -148,7 +154,7 @@ public static class SaturationSolver
             // between floating-point-adjacent values, never actually improving F2 - accept the
             // current point rather than exhaust maxIts chasing a residual below the noise
             // floor. [benchmark-guided]
-            if (F1.Abs() < tolPRel * pV && Math.Abs(du) < 1e-11 && Math.Abs(dw) < 1e-11)
+            if (F1.Abs() < tolP && Math.Abs(du) < 1e-11 && Math.Abs(dw) < 1e-11)
             {
                 Pressure psat = 0.5 * (pL + pV);
                 return NonTrivial(new SatResult(T, psat, rhoL, rhoV), wAncillary);
@@ -232,7 +238,10 @@ public static class SaturationSolver
 
             // SolveAtT resolves Psat to ~1e-9 relative (its pressure tolerance), so asking for more only makes Newton
             // chase noise-sized steps (it did at ~8 kPa); 2e-9 still pins Tsat to ~1e-10 relative
-            if (f.Abs() <= 2e-9 * p)
+            // ...nor below the rounding noise of the saturation pressure itself (that of the liquid's ln(phi), see
+            // ModelLimits.LiquidLnPhiNoise: water's is ~5e-8 at its triple point)
+            double noiseRel = 4 * ModelLimits<TModel>.LiquidLnPhiNoise / (double)(p / (sat.RhomolarL * local.GasConstant * T));
+            if (f.Abs() <= Math.Max(2e-9, noiseRel) * p)
                 return new SatResult(sat.T, p, sat.RhomolarL, sat.RhomolarV);
 
             var L = new HelmholtzFluid<TModel> { Temperature = T, Density = sat.RhomolarL * M };
@@ -246,7 +255,7 @@ public static class SaturationSolver
             if (step.Abs() <= Temperature.FromKelvin(1e-10))
             {
                 SatResult last = local.SolveAtT(T);
-                if ((last.Psat - p).Abs() <= 1e-8 * p)
+                if ((last.Psat - p).Abs() <= Math.Max(1e-8, noiseRel) * p)
                     return new SatResult(last.T, p, last.RhomolarL, last.RhomolarV);
                 break;
             }

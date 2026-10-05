@@ -91,8 +91,8 @@ public class WaterEosTests
             {
                 if (T < Tc)
                 {
-                    double rhoL = WaterAncillary.BubbleDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter * MolarMass;
-                    double rhoV = WaterAncillary.DewDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter * MolarMass;
+                    double rhoL = WaterBubbleDensity.Density(Temperature.FromKelvin(T)).MolesPerCubicMeter * MolarMass;
+                    double rhoV = WaterDewDensity.Density(Temperature.FromKelvin(T)).MolesPerCubicMeter * MolarMass;
                     if (rho > 0.9 * rhoV && rho < 1.02 * rhoL)
                         continue;
                 }
@@ -303,11 +303,12 @@ public class WaterEosTests
         }
         Console.WriteLine($"{failed} of 490 temperatures did not converge, the highest {highestFailure:R} K");
 
-        Assert.IsTrue(highestFailure < 330 && failed < 40, $"{failed} failures, up to {highestFailure} K");
+        Assert.AreEqual(0, failed, $"{failed} failures, up to {highestFailure} K");
 
-        // Below 640 K: psat is limited by the same rounding of the liquid pressure (3e-5 Pa of 600 Pa at the triple
+        // Below 640 K: psat is limited by the rounding of the liquid's ln(phi) (4.5e-8 at the triple point; CoolProp's own QT and
+        // TS flashes disagree by 4.9e-8 there, and SolveAtT's tolerance never goes below 4x that noise), and of its pressure (3e-5 Pa of 600 Pa at the triple
         // point, on both sides); close to Tc the dome is ill-conditioned for both solvers
-        double[,] tolerance = { { 1e-7, 1e-9, 5e-9 }, { 1e-8, 3e-6, 3e-6 } };
+        double[,] tolerance = { { 2.5e-7, 1e-9, 5e-9 }, { 1e-8, 3e-6, 3e-6 } };
         for (int region = 0; region < 2; region++)
         {
             for (int k = 0; k < 3; k++)
@@ -420,38 +421,38 @@ public class WaterEosTests
     }
 
     // ------------------------------------------------------------------
-    // The seed ancillaries: consistent with each other and close to CoolProp's dome
+    // The ancillary tables (generated from the EOS dome by Tools/AncillaryGenerator): consistent with each other and on CoolProp's dome
     // ------------------------------------------------------------------
     [TestMethod]
-    public void SeedAncillaries_InvertAndTrackCoolProp()
+    public void AncillaryTables_InvertAndTrackCoolProp()
     {
-        // rhoL: [0] polished on the EOS (below 620 K), [1] CoolProp's fit as it is (above)
+        // rhoL: [0] below 620 K, [1] above (closer to Tc the two EOS domes drift apart at the 1e-7 level)
         double worstT = 0, worstP = 0, worstV = 0;
         double[] worstL = new double[2];
         foreach (double T in Enumerable.Range(0, 300).Select(i => 273.16 + i * (647.0 - 273.16) / 299))
         {
             var t = Temperature.FromKelvin(T);
-            Pressure p = WaterAncillary.SaturationPressure(t);
-            worstT = Math.Max(worstT, Math.Abs(WaterAncillary.SaturationTemperature(p).Kelvin - T));
+            Pressure p = WaterSaturationPressure.Pressure(t);
+            worstT = Math.Max(worstT, Math.Abs(WaterSaturationTemperature.Temperature(p).Kelvin - T));
             worstP = Math.Max(worstP, Math.Abs(p.Pascal / CoolProp.PropsSI("P", "T", T, "Q", 0, "Water") - 1));
-            int polished = T < 620 ? 0 : 1;
-            worstL[polished] = Math.Max(worstL[polished], Math.Abs(WaterAncillary.BubbleDensity(t).MolesPerCubicMeter / CoolProp.PropsSI("Dmolar", "T", T, "Q", 0, "Water") - 1));
-            worstV = Math.Max(worstV, Math.Abs(WaterAncillary.DewDensity(t).MolesPerCubicMeter / CoolProp.PropsSI("Dmolar", "T", T, "Q", 1, "Water") - 1));
+            int band = T < 620 ? 0 : 1;
+            worstL[band] = Math.Max(worstL[band], Math.Abs(WaterBubbleDensity.Density(t).MolesPerCubicMeter / CoolProp.PropsSI("Dmolar", "T", T, "Q", 0, "Water") - 1));
+            worstV = Math.Max(worstV, Math.Abs(WaterDewDensity.Density(t).MolesPerCubicMeter / CoolProp.PropsSI("Dmolar", "T", T, "Q", 1, "Water") - 1));
         }
-        Console.WriteLine($"seed ancillaries: T(p(T)) {worstT:E2} K, p {worstP:E2}, rhoL {worstL[0]:E2} (polished, below 620 K) {worstL[1]:E2} (above), rhoV {worstV:E2}");
-        Assert.IsTrue(worstT < 1e-9, $"T(p(T)) {worstT:E2} K");
-        Assert.IsTrue(worstP < 2e-4, $"p {worstP:E2}");
-        Assert.IsTrue(worstL[0] < 2e-5, $"rhoL {worstL[0]:E2}");
-        Assert.IsTrue(worstL[1] < 2e-3, $"rhoL {worstL[1]:E2}");
-        Assert.IsTrue(worstV < 3e-3, $"rhoV {worstV:E2}");
+        Console.WriteLine($"ancillary tables: T(p(T)) {worstT:E2} K, p {worstP:E2}, rhoL {worstL[0]:E2} (below 620 K) {worstL[1]:E2} (above), rhoV {worstV:E2}");
+        Assert.IsTrue(worstT < 1e-8, $"T(p(T)) {worstT:E2} K");
+        Assert.IsTrue(worstP < 1e-7, $"p {worstP:E2}");
+        Assert.IsTrue(worstL[0] < 1e-9, $"rhoL {worstL[0]:E2}");
+        Assert.IsTrue(worstL[1] < 1e-6, $"rhoL {worstL[1]:E2}");
+        Assert.IsTrue(worstV < 1e-6, $"rhoV {worstV:E2}");
 
         // Clamped outside [Ttriple, Tc], NaN through
-        Assert.AreEqual(WaterAncillary.SaturationPressure(Temperature.FromKelvin(273.16)).Pascal, WaterAncillary.SaturationPressure(Temperature.FromKelvin(200)).Pascal);
-        Assert.AreEqual(22064000.0, WaterAncillary.SaturationPressure(Temperature.FromKelvin(700)).Pascal, 1e-6);
-        Assert.AreEqual(Tc, WaterAncillary.SaturationTemperature(Pressure.FromPascal(3e7)).Kelvin);
-        Assert.AreEqual(273.16, WaterAncillary.SaturationTemperature(Pressure.FromPascal(100)).Kelvin);
-        Assert.IsTrue(double.IsNaN(WaterAncillary.SaturationTemperature(Pressure.FromPascal(double.NaN)).Kelvin));
-        Assert.IsTrue(double.IsNaN(WaterAncillary.BubbleDensity(Temperature.FromKelvin(double.NaN)).MolesPerCubicMeter));
-        Assert.AreEqual(17873.72799560906, WaterAncillary.DewDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-9);
+        Assert.AreEqual(WaterSaturationPressure.Pressure(Temperature.FromKelvin(273.16)).Pascal, WaterSaturationPressure.Pressure(Temperature.FromKelvin(200)).Pascal);
+        Assert.AreEqual(22064000.0, WaterSaturationPressure.Pressure(Temperature.FromKelvin(700)).Pascal, 1e-5); // p_EOS(Tc, rhoc)
+        Assert.AreEqual(Tc, WaterSaturationTemperature.Temperature(Pressure.FromPascal(3e7)).Kelvin);
+        Assert.AreEqual(273.16, WaterSaturationTemperature.Temperature(Pressure.FromPascal(100)).Kelvin, 1e-9);
+        Assert.IsTrue(double.IsNaN(WaterSaturationTemperature.Temperature(Pressure.FromPascal(double.NaN)).Kelvin));
+        Assert.IsTrue(double.IsNaN(WaterBubbleDensity.Density(Temperature.FromKelvin(double.NaN)).MolesPerCubicMeter));
+        Assert.AreEqual(17873.72799560906, WaterDewDensity.Density(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-9);
     }
 }

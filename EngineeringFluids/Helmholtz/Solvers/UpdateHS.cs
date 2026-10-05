@@ -19,7 +19,7 @@ internal static partial class Update
         local.ClearTwoPhase();
 
         double hTarget = enthalpy.JoulePerKilogram;
-        double hScale = Math.Max(Math.Abs(hTarget), 1.0);
+        double hScale = ResidualScale<TModel>(FlashProperty.Enthalpy, hTarget);
         double Tc = local.Critical.Temperature.Kelvin;
 
         double Residual(double TK)
@@ -59,6 +59,23 @@ internal static partial class Update
             hi = good;
             fhi = Residual(hi);
         }
+
+        // A state at the EOS's maximum temperature itself can land a rounding error beyond it: then search on to
+        // 1.5 x that, as the PH and PS flashes do
+        if (Math.Sign(flo) == Math.Sign(fhi) && hi == local.LimitTemperatureMax.Kelvin
+            && TryResidual(ExactFlashTmax<TModel>().Kelvin, out double fBeyond) && Math.Sign(fBeyond) != Math.Sign(flo))
+        {
+            hi = ExactFlashTmax<TModel>().Kelvin;
+            fhi = fBeyond;
+        }
+
+        // A target at the triple point is that end of the bracket
+        if (Math.Abs(flo) <= 1e-9)
+        {
+            Residual(lo);
+            return;
+        }
+
         if (Math.Sign(flo) == Math.Sign(fhi))
             throw new InvalidOperationException(
                 $"UpdateHS: could not bracket a solution in [{lo:G6} K, {hi:G6} K]. h={hTarget} J/kg, s={entropy.JoulePerKilogramKelvin} J/kg/K is outside the supported range.");

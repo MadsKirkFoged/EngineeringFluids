@@ -209,6 +209,9 @@ internal static partial class Update
                 {
                     // Small safety factor tolerates ancillary/EOS mismatch right at the dome.
                     gasBound = Molarity.Min(gasBound, 1.2 * rhoDew);
+
+                    // ...but never below the saturated vapor itself: within a few mK of Tc it is denser than 0.95 rhoc
+                    gasBound = Molarity.Max(gasBound, 1.02 * rhoDew);
                 }
             }
 
@@ -216,7 +219,12 @@ internal static partial class Update
         }
         else if (phase == Phases.Liquid)
         {
-            rhoMin = Molarity.Max(rhoMin, 1.05 * rhoRed);
+            // Above the critical density - or, within a few mK of Tc where the saturated liquid is less dense than 1.05 rhoc,
+            // just below the saturated liquid
+            Molarity liquidBound = 1.05 * rhoRed;
+            if (T >= a.TripleLiquid.Temperature && T < a.Critical.Temperature - TemperatureMargin)
+                liquidBound = Molarity.Min(liquidBound, 0.98 * TModel.BubbleDensity(T));
+            rhoMin = Molarity.Max(rhoMin, liquidBound);
         }
 
         Molarity rho = rhoGuess.Clamp(rhoMin, rhoMax);
@@ -334,7 +342,13 @@ internal static partial class Update
 
             double f = Resid(pEOS, pTarget);
 
-            if (Math.Abs(f) < tol)
+            // Near the critical point the isotherm is nearly flat (rho dp/drho << p), and a pressure residual of 1e-8 leaves the
+            // density uncertain by 1e-8 p / (rho dp/drho) - 1e-4 a few mK from Tc, enough to make h(T) along an isobar noisy.
+            // There the tolerance shrinks with the slope, keeping the density to ~1e-8; elsewhere it is unchanged.
+            double stiffness = (double)(dpdrho * rho / pTarget);
+            double tolHere = stiffness < 0.1 ? tol * Math.Max(10 * stiffness, 1e-5) : tol;
+
+            if (Math.Abs(f) < tolHere)
             {
                 SetState(a, T, rho);
                 return rho;
@@ -345,7 +359,10 @@ internal static partial class Update
 
             // df/drho = (1/pTarget) * dpdrho
             Molarity step = f / (dpdrho / pTarget);
-            step = step.Clamp(-maxStep, maxStep);
+            // After 10 steps the start is far off (a liquid compressed to ~1 GPa is 25% denser than when saturated): allow
+            // steps of 10% of the density from then on
+            Molarity stepLimit = i < 10 ? maxStep : Molarity.Max(maxStep, 0.1 * rho);
+            step = step.Clamp(-stepLimit, stepLimit);
             Molarity rhoNew = rho - step;
 
             // If newton steps out of range, prepare a bracket and switch to fallback

@@ -269,6 +269,12 @@ public class WaterTransportStateTests
     private const double RelTol = 1e-9;
     private const double Tc = 647.096;
 
+    private static void AssertRelTol(double expected, double actual, string what, double tol)
+    {
+        double rel = Math.Abs(actual / expected - 1);
+        Assert.IsTrue(rel <= tol, $"{what}: expected {expected:R}, actual {actual:R}, rel {rel:E2}");
+    }
+
     private static void AssertRel(double expected, double actual, string what)
     {
         double rel = Math.Abs(actual / expected - 1);
@@ -317,9 +323,10 @@ public class WaterTransportStateTests
         {
             var water = new Water();
             water.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(t));
-            AssertRel(rho, water.Density.KilogramPerCubicMeter, $"density at p={p} Pa, T={t} K");
-            AssertRel(mu, water.DynamicViscosity.PascalSecond, $"viscosity at p={p} Pa, T={t} K");
-            AssertRel(lambda, water.Conductivity.WattPerMeterKelvin, $"conductivity at p={p} Pa, T={t} K");
+            // UpdatePT solves the pressure to 1e-8 (by design, see SolveRhoMolar_TP), so a gas density is only that close
+            AssertRelTol(rho, water.Density.KilogramPerCubicMeter, $"density at p={p} Pa, T={t} K", 2e-8);
+            AssertRelTol(mu, water.DynamicViscosity.PascalSecond, $"viscosity at p={p} Pa, T={t} K", 2e-8);
+            AssertRelTol(lambda, water.Conductivity.WattPerMeterKelvin, $"conductivity at p={p} Pa, T={t} K", 2e-8);
         }
     }
 

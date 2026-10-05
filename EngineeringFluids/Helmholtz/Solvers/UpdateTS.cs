@@ -43,15 +43,20 @@ internal static partial class Update
         {
             double sL = new HelmholtzFluid<TModel> { Temperature = T, Density = sat.RhomolarL * M }.Entropy.JoulePerKilogramKelvin;
             double sV = new HelmholtzFluid<TModel> { Temperature = T, Density = sat.RhomolarV * M }.Entropy.JoulePerKilogramKelvin;
-            double band = DomeEdgeBand * (sV - sL);
+            // The band is relative to each saturated entropy (floored at R/M), not to the dome width: in cold water the
+            // liquid's entropy hardly depends on pressure (its expansion coefficient is zero at 4 C), and a band of
+            // 1e-9 of the dome width would take in liquid kPa above the saturation pressure
+            SpecificEntropy gasConstantPerMass = local.GasConstant / M;
+            double sFloor = gasConstantPerMass.JoulePerKilogramKelvin;
+            double bandL = DomeEdgeBand * Math.Max(Math.Abs(sL), sFloor), bandV = DomeEdgeBand * Math.Max(Math.Abs(sV), sFloor);
 
-            if (sTarget >= sL - band && sTarget <= sV + band)
+            if (sTarget >= sL - bandL && sTarget <= sV + bandV)
             {
                 // Within the band of a saturated entropy the state is on that saturation line, q exactly 0 or 1. Inside
                 // the HS flash the outer solve otherwise leaves noise-sized qualities (2.6e-12 seen on the 9 kPa liquid
                 // line), and at low pressure the mixture density - and the compressibility CoolProp reports for it - is
                 // sensitive to q even at that size.
-                double q = sTarget <= sL + band ? 0.0 : sTarget >= sV - band ? 1.0 : (sTarget - sL) / (sV - sL);
+                double q = sTarget <= sL + bandL ? 0.0 : sTarget >= sV - bandV ? 1.0 : (sTarget - sL) / (sV - sL);
                 local.SetTwoPhase(sat, q);
                 return;
             }

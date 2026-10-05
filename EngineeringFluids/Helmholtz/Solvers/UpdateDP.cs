@@ -92,7 +92,11 @@ internal static partial class Update
                 $"UpdateDP: could not bracket a solution in [{lo.Kelvin:G6} K, {hi.Kelvin:G6} K]. D={density.KilogramPerCubicMeter} kg/m3, P={pressure.Pascal} Pa.");
 
         double root = RootFinder.Brent(Residual, lo.Kelvin, hi.Kelvin, flo, fhi, xTol: 1e-12);
-        if (!(Math.Abs(Residual(root)) <= 1e-9))
+        // ...to 1e-9, or to the rounding noise of the EOS pressure where that is larger (a liquid at a few kPa: its bulk
+        // modulus times ModelLimits.LiquidPressureNoise)
+        double residual = Residual(root);
+        double noise = 4 * ModelLimits<TModel>.LiquidPressureNoise * (double)(local.MolarDensity * local.GasConstant * local.Temperature / pressure);
+        if (!(Math.Abs(residual) <= Math.Max(1e-9, noise)))
             throw new InvalidOperationException($"UpdateDP: did not converge. D={density.KilogramPerCubicMeter} kg/m3, P={pressure.Pascal} Pa.");
     }
 
