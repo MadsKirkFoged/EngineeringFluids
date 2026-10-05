@@ -35,7 +35,8 @@ public static class AmmoniaThermalConductivity
 
     // Critical enhancement, Tufeu et al. 1984 - a line-by-line port of CoolProp's version, including its constants
     // (pi to 10 digits, the 2006 Boltzmann constant). It diverges at T = 405.4 K exactly, as in CoolProp.
-    private static double Critical(double T, double rho)
+    // Also the "Ammonia" form of the generic ConductivityCritical.
+    internal static double Critical(double T, double rho)
     {
         const double Tc = 405.4, rhoc = 235;
         const double LAMBDA = 1.2, nu = 0.63, gamma = 1.24, zeta_0_plus = 1.34e-10, a_zeta = 1, GAMMA_0_plus = 0.423e-8; // DELTA = 0.5, see below
