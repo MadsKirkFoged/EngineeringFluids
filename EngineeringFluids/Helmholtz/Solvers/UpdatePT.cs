@@ -155,9 +155,11 @@ internal static partial class Update
             // by sweep: dropping it roughly doubles average Newton iterations and makes the
             // solver fail outright on many points using the fallback guess alone.
             // [benchmark-guided]
-            if (T >= a.TripleLiquid.Temperature && T < a.Critical.Temperature - TemperatureMargin)
+            // Below the triple point (supercooled water above its melting line, or any liquid above Pc) the triple-point
+            // liquid is the start: without one Newton begins inside the unstable loop and cannot recover
+            if (T < a.Critical.Temperature - TemperatureMargin)
             {
-                Molarity rhoL = TModel.BubbleDensity(T);
+                Molarity rhoL = TModel.BubbleDensity(Temperature.Max(T, a.TripleLiquid.Temperature));
                 if (rhoL.HasValue() && rhoL.IsAboveZero())
                     return Molarity.Max(Molarity.FromMolesPerCubicMeter(1e-12), Molarity.Min(rhoL, 20.0 * a.Critical.MolarDensity));
             }
@@ -393,11 +395,17 @@ internal static partial class Update
         for (int i = 0; i < 80; i++)
         {
             Molarity mid = 0.5 * (lo + hi);
-            SetState(a, T, mid);
-            double fMid = Resid(a.Pressure, pTarget);
+            EvalPressure(mid, out Pressure pMid, out MolarEnergy dpdrhoMid);
+            double fMid = Resid(pMid, pTarget);
+            double stiffMid = (double)(dpdrhoMid * mid / pTarget);
 
-            if (Math.Abs(fMid) < tol)
+            // The same slope-scaled tolerance as the Newton steps (near the critical point a 1e-8 pressure residual is not
+            // a converged density)
+            if (Math.Abs(fMid) < (stiffMid < 0.1 ? tol * Math.Max(10 * stiffMid, 1e-5) : tol))
+            {
+                SetState(a, T, mid);
                 return mid;
+            }
 
             if (Math.Sign(fMid) == Math.Sign(fLo))
             {

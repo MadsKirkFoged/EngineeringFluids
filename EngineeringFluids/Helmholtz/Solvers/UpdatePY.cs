@@ -145,7 +145,8 @@ internal static partial class Update
         double minDomeWidth = y == FlashProperty.Enthalpy ? 1e-3 : 1e-6;
         double bufferAbs = y == FlashProperty.Enthalpy ? 50.0 : 1e-3;
 
-        bool subcritical = pTarget < Pc;
+        // There is no liquid-vapor dome below the triple-point pressure: only vapor, found by the single-phase search
+        bool subcritical = pTarget < Pc && pTarget >= local.TripleLiquid.Pressure;
         Temperature Tsat = Temperature.FromKelvin(double.NaN);
         double yL = double.NaN, yV = double.NaN;
         HelmholtzFluid<TModel>? satL = null, satV = null;

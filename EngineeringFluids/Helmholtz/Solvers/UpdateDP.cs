@@ -88,8 +88,18 @@ internal static partial class Update
         }
 
         if (Math.Sign(flo) == Math.Sign(fhi))
+        {
+            // A liquid at exactly the triple-point temperature: the root is the bracket's lower end, and its residual is
+            // only the rounding of the PT flash that made the density (PT converges p to 1e-8). Checked only here, after
+            // the restart above, so a water root above the density maximum is never cut short at the triple point.
+            if (lo == Ttriple && Math.Abs(flo) <= 1e-8)
+            {
+                Residual(lo.Kelvin);
+                return;
+            }
             throw new InvalidOperationException(
                 $"UpdateDP: could not bracket a solution in [{lo.Kelvin:G6} K, {hi.Kelvin:G6} K]. D={density.KilogramPerCubicMeter} kg/m3, P={pressure.Pascal} Pa.");
+        }
 
         double root = RootFinder.Brent(Residual, lo.Kelvin, hi.Kelvin, flo, fhi, xTol: 1e-12);
         // ...to 1e-9, or to the rounding noise of the EOS pressure where that is larger (a liquid at a few kPa: its bulk
