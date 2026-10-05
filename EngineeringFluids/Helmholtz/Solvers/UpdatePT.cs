@@ -181,7 +181,7 @@ internal static partial class Update
     /// Solve rhomolar from (T,P) for a single-phase branch using safeguarded Newton + bisection fallback.
     /// Mirrors CoolProp's "Newton-first, bounded fallback" philosophy. [1](https://coolprop.org/_static/doxygen/html/_helmholtz_e_o_s_mixture_backend_8cpp_source.html)
     /// </summary>
-    private static Molarity SolveRhoMolar_TP<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure pTarget, Phases phase, Molarity rhoGuess, Molarity? rhoDewAncillary = null) where TModel : struct, IHelmholtzModel<TModel>
+    private static Molarity SolveRhoMolar_TP<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure pTarget, Phases phase, Molarity rhoGuess, Molarity? rhoDewAncillary = null, bool warmStart = false) where TModel : struct, IHelmholtzModel<TModel>
     {
         Molarity rhoRed = a.Critical.MolarDensity;
 
@@ -282,7 +282,9 @@ internal static partial class Update
         Pressure primedPEOS = Pressure.Zero;
         MolarEnergy primedDpDrho = MolarEnergy.Zero;
 
-        if (phase == Phases.Supercritical)
+        // (A warm start - the converged density of a nearby temperature on the same isobar, from the PH and PS flashes - is
+        // already closer than any candidate: above Tc p(rho) has one root, so Newton from it cannot land on a wrong one.)
+        if (phase == Phases.Supercritical && !warmStart)
         {
             Span<Molarity> candidates = stackalloc Molarity[] { rho, 0.15 * rhoRed, 0.5 * rhoRed, 1.5 * rhoRed, 4.0 * rhoRed };
             double bestAbsF = double.PositiveInfinity;
@@ -352,6 +354,13 @@ internal static partial class Update
 
             if (Math.Abs(f) < tolHere)
             {
+                // One more Newton step from the evaluation already in hand - no EOS call - takes the density from the
+                // tolerance's ~1e-8 / stiffness to near rounding (the convergence is quadratic). Without it a liquid
+                // 8 mK below CO2's Tc (stiffness 0.3, cp 8e6 J/kg/K) carried ~4 J/kg of noise in h, more than the
+                // gap between the saturated liquid and a PH target 0.002 J/kg below it.
+                Molarity polished = rho - f / (dpdrho / pTarget);
+                if (dpdrho.IsAboveZero() && polished.HasValue() && (polished - rho).Abs() <= 1e-6 * rho)
+                    rho = polished;
                 SetState(a, T, rho);
                 return rho;
             }

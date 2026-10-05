@@ -66,36 +66,16 @@ public readonly struct WaterModel : IHelmholtzModel<WaterModel>
     public static Temperature LimitTemperatureMax => LimitTemperatureMaxValue;
     public static Pressure LimitPressureMax => LimitPressureMaxValue;
 
-    // The ice Ih branch of the IAPWS 2011 melting line, p/p0 = 1 + sum a_i ((T/T0)^t_i - 1) (CoolProp's first segment),
-    // the only one between the triple-point and critical pressures. Extended down to the EOS triple-point pressure, where
-    // CoolProp's own inversion fails for the last 0.003 Pa below the line's p0 (611.657 Pa).
-    private const double MeltT0 = 273.16, MeltP0 = 611.657;
-    private const double MeltA1 = -1195393.37, MeltA2 = -80818.3159, MeltA3 = -3338.2686;
-    private const double MeltT1 = 3.0, MeltT2 = 25.75, MeltT3 = 103.75;
+    // The IAPWS 2011 melting line (IAPWS-Melting-2011), CoolProp's Water.json: ice Ih, III, V and VI. Between the
+    // triple-point and critical pressures only the ice Ih segment applies (Tm(pc) = 271.4 K); it starts at 611.657 Pa,
+    // 0.003 Pa above the EOS triple point, and is taken to end at 273.16 K below that (see MeltingLine.TemperatureBetween).
+    private static readonly MeltingLine Melting = new(MeltingLine.Form.PolynomialInTr,
+        new MeltingLine.Part(T_0: 273.16, p_0: 611.657, T_min: 273.16, T_max: 251.165, a: [-1195393.37, -80818.3159, -3338.2686], t: [3.0, 25.75, 103.75]),
+        new MeltingLine.Part(T_0: 251.165, p_0: 208566000.0, T_min: 251.165, T_max: 256.164, a: [0.299948], t: [60]),
+        new MeltingLine.Part(T_0: 256.164, p_0: 350100000.0, T_min: 256.164, T_max: 273.31, a: [1.18721], t: [8]),
+        new MeltingLine.Part(T_0: 273.31, p_0: 623400000.0, T_min: 273.31, T_max: 355, a: [1.07476], t: [4.6]));
 
-    public static Temperature MeltingTemperature(Pressure p)
-    {
-        double pa = p.Pascal;
-        if (!(pa >= TripleLiquidPoint.Pressure.Pascal) || pa > CriticalPoint.Pressure.Pascal)
-            return Temperature.FromKelvin(double.NaN);
-        if (pa <= MeltP0)
-            return Temperature.FromKelvin(MeltT0);
-
-        // p rises steeply and monotonically as T falls below T0: Newton on theta = T/T0 from the triple point, which
-        // converges in a few steps over this short range (Tm(pc) = 271.4 K)
-        double target = pa / MeltP0 - 1;
-        double theta = 1;
-        for (int i = 0; i < 30; i++)
-        {
-            double f = MeltA1 * (Math.Pow(theta, MeltT1) - 1) + MeltA2 * (Math.Pow(theta, MeltT2) - 1) + MeltA3 * (Math.Pow(theta, MeltT3) - 1) - target;
-            double df = MeltA1 * MeltT1 * Math.Pow(theta, MeltT1 - 1) + MeltA2 * MeltT2 * Math.Pow(theta, MeltT2 - 1) + MeltA3 * MeltT3 * Math.Pow(theta, MeltT3 - 1);
-            double step = f / df;
-            theta -= step;
-            if (Math.Abs(step) < 1e-14)
-                break;
-        }
-        return Temperature.FromKelvin(MeltT0 * theta);
-    }
+    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureBetween(p, TripleLiquidPoint.Pressure, CriticalPoint.Pressure);
 
     // ---------------------------
     // Equation of state (WaterEos)

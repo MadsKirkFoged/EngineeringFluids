@@ -5,6 +5,10 @@ using System;
 
 internal static partial class Update
 {
+    // The largest relative pressure residual at the dome end of a DP bracket, on the side that would put the root
+    // inside the dome, that still counts as "on the saturation line" (see UpdateDP)
+    private const double DomeEndTol = 1e-6;
+
     // Density + pressure. Below Pc the exact saturation state at P decides first: a density between the saturated
     // vapor and liquid densities is two-phase at Tsat. Otherwise p(T) along the isochore is monotonic, and T is
     // found with Brent's method in a bracket that stays out of the dome:
@@ -31,8 +35,10 @@ internal static partial class Update
         Molarity rho = density / local.MolarMass;
 
         Temperature lo, hi;
+        SaturationSolver.SatResult? dome = null;
         if (pressure >= Ptriple && pressure < Pc && TrySolveAtP(local, pressure) is SaturationSolver.SatResult sat)
         {
+            dome = sat;
             if (rho >= (1 - DomeEdgeBand) * sat.RhomolarV && rho <= (1 + DomeEdgeBand) * sat.RhomolarL)
             {
                 double q = (double)((1.0 / rho - 1.0 / sat.RhomolarL) / (1.0 / sat.RhomolarV - 1.0 / sat.RhomolarL));
@@ -84,6 +90,21 @@ internal static partial class Update
             {
                 lo = tMin;
                 flo = fMin;
+            }
+        }
+
+        // Next to the dome the bracket ends at Tsat (gas: lo, liquid: hi), where the residual should have the sign that
+        // keeps the root outside the dome. Within a few mK of Tc the isotherm is so flat that the saturation solve's own
+        // pressure tolerance decides that sign (CO2's saturated vapor 1.7 mK below Tc, as CoolProp has it: +2e-9 at
+        // Tsat). A density whose dome end is off by no more than that is on the saturation line.
+        if (dome is not null && Math.Sign(flo) == Math.Sign(fhi))
+        {
+            bool gas = rho < dome.RhomolarV;
+            double atDome = gas ? flo : fhi;
+            if (Math.Abs(atDome) <= DomeEndTol && (gas ? atDome > 0 : atDome < 0))
+            {
+                local.SetTwoPhase(dome, gas ? 1.0 : 0.0);
+                return;
             }
         }
 

@@ -98,6 +98,7 @@ public static class EngineeringFluid
         {
             "AMMONIA" or "R717" or "NH3" => new Ammonia(),
             "WATER" or "R718" or "H2O" => new Water(),
+            "CARBONDIOXIDE" or "R744" or "CO2" => new CarbonDioxide(),
             _ => null,
         };
         return fluid is not null;
@@ -113,5 +114,5 @@ public static class EngineeringFluid
     public static bool IsSupported(string? name) => TryCreate(name, out _);
 
     /// <summary>The names <see cref="TryCreate"/> accepts (CoolProp's name first for each fluid)</summary>
-    public static IReadOnlyList<string> Names { get; } = new[] { "Ammonia", "R717", "NH3", "Water", "R718", "H2O" };
+    public static IReadOnlyList<string> Names { get; } = new[] { "Ammonia", "R717", "NH3", "Water", "R718", "H2O", "CarbonDioxide", "R744", "CO2" };
 }

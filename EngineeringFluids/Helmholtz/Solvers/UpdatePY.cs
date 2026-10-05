@@ -150,6 +150,7 @@ internal static partial class Update
         Temperature Tsat = Temperature.FromKelvin(double.NaN);
         double yL = double.NaN, yV = double.NaN;
         HelmholtzFluid<TModel>? satL = null, satV = null;
+        SaturationSolver.SatResult? dome = null;
         bool sawDome = false;
 
         if (subcritical)
@@ -158,6 +159,7 @@ internal static partial class Update
 
             if (sat is not null)
             {
+                dome = new SaturationSolver.SatResult(sat.T, pTarget, sat.RhomolarL, sat.RhomolarV);
                 Tsat = sat.T;
 
                 // yL/yV must come from the SAME source SetTwoPhase's own SatLiquidState/
@@ -186,7 +188,7 @@ internal static partial class Update
                     {
                         double q = Math.Clamp((yTarget - yL) / dy, 0.0, 1.0);
                         // the saturated states just evaluated are the ones the two-phase properties read
-                        local.SetTwoPhase(new SaturationSolver.SatResult(Tsat, pTarget, sat.RhomolarL, sat.RhomolarV), q, Phases.Twophase, satL, satV);
+                        local.SetTwoPhase(dome, q, Phases.Twophase, satL, satV);
                         return;
                     }
                 }
@@ -265,7 +267,7 @@ internal static partial class Update
             {
                 try
                 {
-                    rhomolar = SolveRhoMolar_TP(local, TK, pTarget, p, rhoGuessMolar);
+                    rhomolar = SolveRhoMolar_TP(local, TK, pTarget, p, rhoGuessMolar, warmStart: true);
                     if (!IsPlausibleRoot(local, TK, p, rhomolar))
                         rhomolar = SolveRhoMolar_TP(local, TK, pTarget, p, GuessRhoMolar(local, TK, pTarget, p, out _));
                 }
@@ -291,30 +293,42 @@ internal static partial class Update
         // few kelvin from the root. The dome side of the bracket is known without evaluating it (y is monotonic in
         // T and y(Tsat) is yL/yV), so steps are kept inside [lo, hi] and bisect when they would leave it. Any
         // failure to converge falls through to the Illinois search below, which is unchanged.
-        if (sawDome && satL is not null && satV is not null)
+        //
+        // Without a dome - above Pc, where CO2's transcritical gas cooler works - the same Newton runs from just above
+        // Tc. There the bracket is the whole search range and not known to hold the root (a target beyond it makes Newton
+        // run into an end, give up, and leave the error to the Illinois search), but y is still monotonic in T, so the
+        // steps are safeguarded the same way. CO2 gas-cooler states (80 - 120 bar, 300 - 420 K) take 4 - 12 steps (the most
+        // next to the pseudo-critical cp peak) where the Illinois search over [Ttriple, Tmax] took ~15: 31 -> 16
+        // microseconds per UpdatePH, with the warm-started density solves (SolveRhoMolar_TP's warmStart).
+        try
         {
-            try
+            if (sawDome && satL is not null && satV is not null)
             {
-                if (TryNewtonT(fixedPhase == Phases.Gas ? satV : satL, fixedPhase == Phases.Gas ? yV : yL))
+                HelmholtzFluid<TModel> saturated = fixedPhase == Phases.Gas ? satV : satL;
+                double cpSat = saturated.Cp.JoulePerKilogramKelvin;
+                double dySat = yTarget - (fixedPhase == Phases.Gas ? yV : yL);
+                Temperature start = y == FlashProperty.Enthalpy
+                    ? Tsat + Temperature.FromKelvin(dySat / cpSat)
+                    : Tsat * Math.Exp(dySat / cpSat);
+                if (TryNewtonT(start))
                     return;
             }
-            catch (InvalidOperationException)
+            else if (!sawDome && TryNewtonT(1.05 * Tc))
             {
+                return;
             }
-            haveGuess = false;
         }
+        catch (InvalidOperationException)
+        {
+        }
+        haveGuess = false;
 
-        bool TryNewtonT(HelmholtzFluid<TModel> saturated, double ySat)
+        bool TryNewtonT(Temperature T)
         {
             const double tolNewton = 1e-9; // same residual test as the Illinois search
             double scale = ResidualScale<TModel>(y, yTarget);
-            double cpSat = saturated.Cp.JoulePerKilogramKelvin;
-            double dySat = yTarget - ySat;
-            Temperature T = y == FlashProperty.Enthalpy
-                ? Tsat + Temperature.FromKelvin(dySat / cpSat)
-                : Tsat * Math.Exp(dySat / cpSat);
 
-            Temperature a = lo, b = hi; // y(a) < yTarget < y(b)
+            Temperature a = lo, b = hi; // y(a) < yTarget < y(b) (when the root is in the bracket)
             if (!(T > a && T < b))
                 T = 0.5 * (a + b);
 
@@ -349,6 +363,26 @@ internal static partial class Update
         }
         if (Math.Abs(fhi) <= endTol)
             return;
+
+        // On the dome side the bracket ends at Tsat, where the single-phase density solve should land on the saturated
+        // state. Within ~10 mK of Tc the isotherm is so flat there that the two disagree in the digits that decide which
+        // side of the target y(Tsat) falls (CO2 at 73.75 bar, 12 mK below Tc: a saturated-vapor enthalpy 1e-8 off - the
+        // two saturation solvers' difference - landed outside the bracket). A target that close to the dome end, on its
+        // wrong side, is the saturated state to the accuracy either resolves it to.
+        if (dome is not null && satL is not null && satV is not null && Math.Sign(flo) == Math.Sign(fhi))
+        {
+            double scale = ResidualScale<TModel>(y, yTarget);
+            if (fixedPhase == Phases.Gas && flo > 0 && flo <= FlashNoiseTolRel * scale)
+            {
+                local.SetTwoPhase(dome, 1.0, Phases.Twophase, satL, satV);
+                return;
+            }
+            if (fixedPhase == Phases.Liquid && fhi < 0 && -fhi <= FlashNoiseTolRel * scale)
+            {
+                local.SetTwoPhase(dome, 0.0, Phases.Twophase, satL, satV);
+                return;
+            }
+        }
 
         if (Math.Sign(flo) == Math.Sign(fhi))
             throw new InvalidOperationException(

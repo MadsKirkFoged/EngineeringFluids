@@ -11,6 +11,7 @@ Results match [CoolProp](http://www.coolprop.org/) / [SharpFluids](https://githu
 |---|---|---|---|
 | Ammonia (R717) | `Ammonia` | Gao et al. (2020) | Fenghour viscosity, Tufeu conductivity |
 | Water (R718) | `Water` | IAPWS-95 (Wagner and Pruss 2002) | IAPWS 2008 viscosity, IAPWS 2011 conductivity |
+| Carbon dioxide (R744) | `CarbonDioxide` | Span and Wagner (1996) | Fenghour viscosity, Scalabrin conductivity |
 
 ## Install
 
@@ -50,7 +51,7 @@ Console.WriteLine(water.Conductivity.WattPerMeterKelvin);
 When the fluid is only known at runtime, create it by name (CoolProp's name or a common alias, any case):
 
 ```csharp
-IEngineeringFluid fluid = EngineeringFluid.Create("R718");   // or "Water", "H2O", "Ammonia", "R717", "NH3"
+IEngineeringFluid fluid = EngineeringFluid.Create("R718");   // or "Water", "H2O", "Ammonia", "R717", "NH3", "CarbonDioxide", "CO2", "R744"
 fluid.UpdatePH(Pressure.FromBar(3), Enthalpy.FromKilojoulePerKilogram(63));
 ```
 
@@ -76,7 +77,7 @@ The plain methods read the saturation dome from fast ancillary fits. The `Exact`
 equilibrium against the equation of state instead: a bit slower, but they agree with CoolProp to about 1e-10 and
 work all the way up to the critical point. Use `Exact` when you need CoolProp-identical results.
 
-Like CoolProp, water's `UpdatePT` rejects states below the ice melting line, and `UpdateDP` returns the state above
+Like CoolProp, `UpdatePT` rejects liquid states below a fluid's melting line (water's ice, CO2's dry ice), and water's `UpdateDP` returns the state above
 the density maximum (about 4 C) where a liquid density occurs at two temperatures.
 
 ## Properties
@@ -101,6 +102,26 @@ costs no speed.
 - The saturation ancillaries are generated from the fluid's own equation of state by `Tools/AncillaryGenerator`.
 - Transport uses CoolProp's data-driven correlations (`EngineeringFluids.Transport`), or a hand port where CoolProp
   hard-codes the model (water, and ammonia's critical enhancement).
+
+## Adding a fluid
+
+A fluid CoolProp describes with the generic terms (power, Gaussian and non-analytic residual terms; lead, log-tau,
+power, Planck-Einstein and enthalpy/entropy-offset ideal-gas terms; Simon or polynomial melting lines) is added by
+machine, from the fluid file of the CoolProp version EngineeringFluids matches (6.4.2dev, as SharpFluids 3.0.510 ships
+it). For n-butane, with the fluid files in `<json dir>`:
+
+```
+dotnet run Tools/TransportCodegen.cs -- <json dir> EngineeringFluids/Transport n-Butane:NButaneTransport
+dotnet run Tools/FluidCodegen.cs -- <json dir> . n-Butane:NButane
+dotnet run -c Release --project Tools/AncillaryGenerator -- nbutane EngineeringFluids/Helmholtz/Ancillary
+dotnet run Tools/FluidCodegen.cs -- <json dir> . n-Butane:NButane
+```
+
+`FluidCodegen` writes `Fluids/NButane.cs` (`NButane : HelmholtzFluid<NButaneModel>`), registers the fluid's names in
+`EngineeringFluid` and adds it to the `AncillaryGenerator`; the generator then fits the saturation tables to the new
+equation of state's own dome, and the second `FluidCodegen` run wires them in. The tests are a `FluidParityTests`
+definition against SharpFluids (see `CarbonDioxideParityTests`) and the fluid's line in `GenericEosTests`, which checks
+the generic terms against CoolProp before the fluid is even generated.
 
 ## License
 

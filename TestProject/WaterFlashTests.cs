@@ -449,7 +449,7 @@ public class WaterFactoryTests
     {
         Assert.IsFalse(EngineeringFluid.TryCreate("Steam", out _));
         Assert.IsFalse(EngineeringFluid.TryCreate(null, out _));
-        Assert.IsFalse(EngineeringFluid.IsSupported("R744"));
+        Assert.IsFalse(EngineeringFluid.IsSupported("R1234yf"));
         Assert.ThrowsException<ArgumentException>(() => EngineeringFluid.Create("HeavyWater"));
     }
 

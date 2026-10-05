@@ -14,6 +14,7 @@ IFluid[] fluids =
 [
     new Fluid<AmmoniaModel>(),
     new Fluid<WaterModel>(),
+    new Fluid<CarbonDioxideModel>(),
 ];
 
 const string Usage = "[--target-p 1e-10] [--target-rho 1e-10] [--target-t 1e-8] [--verbose]";
