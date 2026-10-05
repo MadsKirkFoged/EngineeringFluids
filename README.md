@@ -5,8 +5,12 @@ Fast, unit-typed thermodynamic and transport properties for engineering fluids i
 Built on [EngineeringUnits.Fast](https://github.com/MadsKirkFoged/EngineeringUnits): every input and output is a
 typed quantity (`Pressure`, `Temperature`, `Enthalpy`, ...), so there are no unit mix-ups and no conversions by hand.
 
-Currently supports **Ammonia (R717)** using the Gao et al. (2020) Helmholtz equation of state, with results that
-match [CoolProp](http://www.coolprop.org/) / [SharpFluids](https://github.com/MadsKirkFoged/SharpFluids).
+Results match [CoolProp](http://www.coolprop.org/) / [SharpFluids](https://github.com/MadsKirkFoged/SharpFluids).
+
+| Fluid | Class | Equation of state | Transport |
+|---|---|---|---|
+| Ammonia (R717) | `Ammonia` | Gao et al. (2020) | Fenghour viscosity, Tufeu conductivity |
+| Water (R718) | `Water` | IAPWS-95 (Wagner and Pruss 2002) | IAPWS 2008 viscosity, IAPWS 2011 conductivity |
 
 ## Install
 
@@ -36,7 +40,22 @@ nh3.UpdatePX(Pressure.FromBar(5), 0.3);
 
 Console.WriteLine(nh3.Temperature.DegreeCelsius);   // saturation temperature
 Console.WriteLine(nh3.Quality);
+
+// Every fluid has the same API
+var water = new Water();
+water.UpdatePT(Pressure.FromBar(3), Temperature.FromDegreeCelsius(15));
+Console.WriteLine(water.Conductivity.WattPerMeterKelvin);
 ```
+
+When the fluid is only known at runtime, create it by name (CoolProp's name or a common alias, any case):
+
+```csharp
+IEngineeringFluid fluid = EngineeringFluid.Create("R718");   // or "Water", "H2O", "Ammonia", "R717", "NH3"
+fluid.UpdatePH(Pressure.FromBar(3), Enthalpy.FromKilojoulePerKilogram(63));
+```
+
+Code that knows its fluid should use the concrete class: its calls are direct, `IEngineeringFluid`'s go through an
+interface.
 
 ## State updates
 
@@ -57,6 +76,9 @@ The plain methods read the saturation dome from fast ancillary fits. The `Exact`
 equilibrium against the equation of state instead: a bit slower, but they agree with CoolProp to about 1e-10 and
 work all the way up to the critical point. Use `Exact` when you need CoolProp-identical results.
 
+Like CoolProp, water's `UpdatePT` rejects states below the ice melting line, and `UpdateDP` returns the state above
+the density maximum (about 4 C) where a liquid density occurs at two temperatures.
+
 ## Properties
 
 Pressure, temperature, density, enthalpy, entropy, internal energy, Cp, Cv, speed of sound, viscosity, thermal
@@ -65,6 +87,20 @@ temperature/pressure, critical and triple-point data, and validity limits.
 
 All properties of a state are computed from a single cached equation-of-state evaluation, so reading many
 properties costs about the same as reading one. Once a state is set, it can be read from multiple threads at the same time.
+
+## How a fluid is defined
+
+Each fluid is a `readonly struct` implementing `IHelmholtzModel<TSelf>` - its constants, its Helmholtz equation of
+state, its saturation ancillaries and its transport models - and the fluid class is `HelmholtzFluid<TModel>` for
+that model (`Ammonia : HelmholtzFluid<AmmoniaModel>`). The model's members are static abstract and the model is a
+struct, so .NET compiles the state class and every solver separately per fluid with the model inlined: adding fluids
+costs no speed.
+
+- The equation-of-state terms are generic, data-driven classes (`EngineeringFluids.Helmholtz.Terms`): CoolProp's
+  power, Gaussian and non-analytic residual terms and its ideal-gas terms, declared with the fluid's coefficients.
+- The saturation ancillaries are generated from the fluid's own equation of state by `Tools/AncillaryGenerator`.
+- Transport uses CoolProp's data-driven correlations (`EngineeringFluids.Transport`), or a hand port where CoolProp
+  hard-codes the model (water, and ammonia's critical enhancement).
 
 ## License
 
