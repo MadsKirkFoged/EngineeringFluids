@@ -48,11 +48,15 @@ public static class WaterThermalConductivity
     /// <summary>Thermal conductivity at the state's (T, rho)</summary>
     public static ThermalConductivity Conductivity(HelmholtzFluid<WaterModel> state)
     {
-        // Unlike the viscosity, CoolProp evaluates the reference derivatives here at the EOS delta
+        // CoolProp evaluates the reference derivatives here at the EOS delta, which is at most one bit from the delta
+        // the viscosity evaluated them at (rho / 322 kg/m3) - so the viscosity's are reused (it is needed anyway), which
+        // changes the conductivity by ~1e-16 and saves one evaluation of the residual Helmholtz energy
+        DynamicViscosity viscosity = state.DynamicViscosity;
         double delta = state.Delta;
-        ReferenceIsotherm.ResidualDelta(delta, out double referenceDDelta, out double referenceDDelta2);
+        if (!state.TryGetTransportShared(out double referenceDDelta, out double referenceDDelta2))
+            ReferenceIsotherm.ResidualDelta(delta, out referenceDDelta, out referenceDDelta2);
         return Conductivity(state.Temperature, state.Density, delta, state.AlphaR_dDelta, state.AlphaR_dDelta2,
-                            referenceDDelta, referenceDDelta2, state.Cp, state.Cv, state.DynamicViscosity);
+                            referenceDDelta, referenceDDelta2, state.Cp, state.Cv, viscosity);
     }
 
     /// <summary>

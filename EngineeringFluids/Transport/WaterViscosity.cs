@@ -50,6 +50,9 @@ public static class WaterViscosity
         // CoolProp evaluates the reference derivatives at delta = rho / (322 kg/m3), not at the EOS delta
         Density density = state.Density;
         ReferenceIsotherm.ResidualDelta(density.KilogramPerCubicMeter / RhoStar, out double referenceDDelta, out double referenceDDelta2);
+
+        // The conductivity needs the same two numbers (at its own delta, at most one bit from this one): share them
+        state.SetTransportShared(referenceDDelta, referenceDDelta2);
         return Viscosity(state.Temperature, density, state.AlphaR_dDelta, state.AlphaR_dDelta2, referenceDDelta, referenceDDelta2);
     }
 

@@ -148,6 +148,8 @@ public partial class HelmholtzFluid<TModel> : IEngineeringFluid where TModel : s
     private bool _hasConductivity;
     private double _tsatSI;
     private bool _hasTsat;
+    private double _transportShared0, _transportShared1;
+    private bool _hasTransportShared;
 
     // The label the last flash assigned (CoolProp's per-flash conventions); null after a direct state change
     private Phases? _phase;
@@ -158,10 +160,32 @@ public partial class HelmholtzFluid<TModel> : IEngineeringFluid where TModel : s
         _hasViscosity = false;
         _hasConductivity = false;
         _hasTsat = false;
+        _hasTransportShared = false;
         _phase = null;
     }
 
     internal void SetPhase(Phases phase) => _phase = phase;
+
+    // Two numbers a model's transport correlations may share within one state, cached like the properties: water's
+    // viscosity and conductivity both need alphaR's delta derivatives at the same reference temperature and density.
+    internal bool TryGetTransportShared(out double value0, out double value1)
+    {
+        if (Volatile.Read(ref _hasTransportShared))
+        {
+            value0 = _transportShared0;
+            value1 = _transportShared1;
+            return true;
+        }
+        value0 = value1 = 0;
+        return false;
+    }
+
+    internal void SetTransportShared(double value0, double value1)
+    {
+        _transportShared0 = value0;
+        _transportShared1 = value1;
+        Volatile.Write(ref _hasTransportShared, true);
+    }
 
     private ref readonly HelmholtzState State
     {
