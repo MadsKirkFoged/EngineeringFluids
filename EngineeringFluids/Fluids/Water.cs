@@ -2,6 +2,7 @@ using EngineeringFluids.Helmholtz;
 using EngineeringFluids.Helmholtz.Ancillary;
 using EngineeringFluids.Transport;
 using EngineeringUnits.Fast;
+using System;
 using System.Runtime.CompilerServices;
 
 namespace EngineeringFluids.Fluids;
@@ -64,6 +65,37 @@ public readonly struct WaterModel : IHelmholtzModel<WaterModel>
     public static Molarity ReducingMolarDensity => ReducingMolarDensityValue;
     public static Temperature LimitTemperatureMax => LimitTemperatureMaxValue;
     public static Pressure LimitPressureMax => LimitPressureMaxValue;
+
+    // The ice Ih branch of the IAPWS 2011 melting line, p/p0 = 1 + sum a_i ((T/T0)^t_i - 1) (CoolProp's first segment),
+    // the only one between the triple-point and critical pressures. Extended down to the EOS triple-point pressure, where
+    // CoolProp's own inversion fails for the last 0.003 Pa below the line's p0 (611.657 Pa).
+    private const double MeltT0 = 273.16, MeltP0 = 611.657;
+    private const double MeltA1 = -1195393.37, MeltA2 = -80818.3159, MeltA3 = -3338.2686;
+    private const double MeltT1 = 3.0, MeltT2 = 25.75, MeltT3 = 103.75;
+
+    public static Temperature MeltingTemperature(Pressure p)
+    {
+        double pa = p.Pascal;
+        if (!(pa >= TripleLiquidPoint.Pressure.Pascal) || pa > CriticalPoint.Pressure.Pascal)
+            return Temperature.FromKelvin(double.NaN);
+        if (pa <= MeltP0)
+            return Temperature.FromKelvin(MeltT0);
+
+        // p rises steeply and monotonically as T falls below T0: Newton on theta = T/T0 from the triple point, which
+        // converges in a few steps over this short range (Tm(pc) = 271.4 K)
+        double target = pa / MeltP0 - 1;
+        double theta = 1;
+        for (int i = 0; i < 30; i++)
+        {
+            double f = MeltA1 * (Math.Pow(theta, MeltT1) - 1) + MeltA2 * (Math.Pow(theta, MeltT2) - 1) + MeltA3 * (Math.Pow(theta, MeltT3) - 1) - target;
+            double df = MeltA1 * MeltT1 * Math.Pow(theta, MeltT1 - 1) + MeltA2 * MeltT2 * Math.Pow(theta, MeltT2 - 1) + MeltA3 * MeltT3 * Math.Pow(theta, MeltT3 - 1);
+            double step = f / df;
+            theta -= step;
+            if (Math.Abs(step) < 1e-14)
+                break;
+        }
+        return Temperature.FromKelvin(MeltT0 * theta);
+    }
 
     // ---------------------------
     // Equation of state (WaterEos)

@@ -73,6 +73,20 @@ internal static partial class Update
         }
 
         double flo = Residual(lo.Kelvin), fhi = Residual(hi.Kelvin);
+
+        // A fluid whose liquid has a density maximum (water, about 4 C): below it the pressure FALLS with T along an
+        // isochore, so p(T) has a minimum there and both ends of the bracket can be above the target - with one root
+        // on each side of the minimum. CoolProp returns the upper one, so the search restarts at the minimum.
+        if (flo > 0 && fhi > 0 && IsochoreMinimum(local, density, lo, hi) is Temperature tMin)
+        {
+            double fMin = Residual(tMin.Kelvin);
+            if (fMin < 0)
+            {
+                lo = tMin;
+                flo = fMin;
+            }
+        }
+
         if (Math.Sign(flo) == Math.Sign(fhi))
             throw new InvalidOperationException(
                 $"UpdateDP: could not bracket a solution in [{lo.Kelvin:G6} K, {hi.Kelvin:G6} K]. D={density.KilogramPerCubicMeter} kg/m3, P={pressure.Pascal} Pa.");
@@ -82,14 +96,35 @@ internal static partial class Update
             throw new InvalidOperationException($"UpdateDP: did not converge. D={density.KilogramPerCubicMeter} kg/m3, P={pressure.Pascal} Pa.");
     }
 
+    // The temperature in [lo, hi] where p falls to its minimum along the isochore at density, i.e. where (dp/dT) at
+    // constant density = rho R (1 + delta alphaR_delta - delta tau alphaR_deltatau) changes sign; null when it does not
+    // (p rises with T across the whole bracket, as it does for every fluid without a liquid density maximum).
+    private static Temperature? IsochoreMinimum<TModel>(HelmholtzFluid<TModel> local, Density density, Temperature lo, Temperature hi) where TModel : struct, IHelmholtzModel<TModel>
+    {
+        double Slope(double TK)
+        {
+            local.Temperature = Temperature.FromKelvin(TK);
+            local.Density = density;
+            return 1 + local.Delta * local.AlphaR_dDelta - local.Delta * local.Tau * local.AlphaR_dDeltadTau;
+        }
+
+        double sLo = Slope(lo.Kelvin), sHi = Slope(hi.Kelvin);
+        if (!(sLo < 0 && sHi > 0))
+            return null;
+        return Temperature.FromKelvin(RootFinder.Brent(Slope, lo.Kelvin, hi.Kelvin, sLo, sHi, xTol: 1e-9));
+    }
+
     // Temperature at which the saturated-liquid density equals rho (the ancillary fit, inverted by bisection - it
-    // only has to keep the bracket out of the dome, not be exact). Denser than the triple-point liquid: the triple point.
+    // only has to keep the bracket out of the dome, not be exact). Denser than the densest saturated liquid: the
+    // triple point. The saturated liquid of most fluids is densest at the triple point; water's is densest at about
+    // 4 C, and a density between those two values meets the saturated liquid twice - this returns the upper crossing,
+    // the one bounding the liquid above the density maximum (where CoolProp's DP flash lands).
     private static Temperature LiquidDomeTemperature<TModel>(HelmholtzFluid<TModel> local, Molarity rho) where TModel : struct, IHelmholtzModel<TModel>
     {
-        Temperature lo = local.TripleLiquid.Temperature;
+        Temperature lo = ModelLimits<TModel>.DensestLiquidTemperature;
         Temperature hi = local.Critical.Temperature;
         if (rho >= TModel.BubbleDensity(lo))
-            return lo;
+            return local.TripleLiquid.Temperature;
 
         for (int i = 0; i < 60; i++)
         {

@@ -64,6 +64,9 @@ public readonly struct AmmoniaModel : IHelmholtzModel<AmmoniaModel>
     public static Temperature LimitTemperatureMax => LimitTemperatureMaxValue;
     public static Pressure LimitPressureMax => LimitPressureMaxValue;
 
+    // CoolProp has no melting line for ammonia
+    public static Temperature MeltingTemperature(Pressure p) => Temperature.FromKelvin(double.NaN);
+
     // ---------------------------
     // Equation of state
     // ---------------------------

@@ -41,6 +41,12 @@ public interface IHelmholtzModel<TSelf> where TSelf : struct, IHelmholtzModel<TS
     /// <summary>The highest pressure of the EOS's range of validity (as CoolProp states it)</summary>
     static abstract Pressure LimitPressureMax { get; }
 
+    /// <summary>
+    /// The melting temperature at <paramref name="p"/> between the triple-point and critical pressures (where CoolProp
+    /// checks the liquid against it), or NaN for a fluid CoolProp has no melting line for.
+    /// </summary>
+    static abstract Temperature MeltingTemperature(Pressure p);
+
     // ---------------------------
     // Equation of state
     // ---------------------------
