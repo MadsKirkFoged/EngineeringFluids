@@ -97,7 +97,7 @@ public static class EngineeringFluid
         fluid = name?.Trim().ToUpperInvariant() switch
         {
             "AMMONIA" or "R717" or "NH3" => new Ammonia(),
-            //WATERPLACEHOLDER
+            "WATER" or "R718" or "H2O" => new Water(),
             _ => null,
         };
         return fluid is not null;
