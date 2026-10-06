@@ -323,7 +323,16 @@ internal static partial class Flash
             EvalPressure(rho, out primedPEOS, out primedDpDrho);
             havePrimedEval = true;
         }
-        if (phase == Phases.Supercritical && (!warmStart || Math.Abs(Resid(primedPEOS, pTarget)) > 0.5))
+        // A dilute supercritical gas (an ideal-gas density below the lowest candidate, 0.15 rhoRed) starts from the ideal gas
+        // itself: Z is near 1 there, and above Tc p(rho) has one root. Every candidate below is orders of magnitude too dense
+        // for it, and Newton - its steps limited to 500 mol/m3 - used to run out and fall back to bisection: ammonia at
+        // 410 K and 100 Pa took 20 us instead of 3, and met the pressure only to 1e-8.
+        Molarity rhoIdealGas = pTarget / (RGas * T);
+        if (phase == Phases.Supercritical && !warmStart && rhoIdealGas < 0.15 * rhoRed)
+        {
+            rho = rhoIdealGas.Clamp(rhoMin, rhoMax);
+        }
+        else if (phase == Phases.Supercritical && (!warmStart || Math.Abs(Resid(primedPEOS, pTarget)) > 0.5))
         {
             Span<Molarity> candidates = stackalloc Molarity[] { rho, 0.15 * rhoRed, 0.5 * rhoRed, 1.5 * rhoRed, 4.0 * rhoRed };
             double bestAbsF = double.PositiveInfinity;
@@ -451,6 +460,10 @@ internal static partial class Flash
             // a converged density)
             if (Math.Abs(fMid) < (stiffMid < 0.1 ? tol * Math.Max(10 * stiffMid, 1e-5) : Math.Max(tol, LiquidNoise(mid))))
             {
+                // The same last Newton step as above, from the evaluation in hand: the bisection stops at a 1e-8 residual
+                Molarity polished = mid - fMid / (dpdrhoMid / pTarget);
+                if (dpdrhoMid.IsAboveZero() && polished.HasValue() && polished > Molarity.Min(lo, hi) && polished < Molarity.Max(lo, hi))
+                    mid = polished;
                 SetState(a, T, mid);
                 return mid;
             }

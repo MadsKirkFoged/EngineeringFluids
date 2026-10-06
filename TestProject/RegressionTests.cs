@@ -29,6 +29,26 @@ public class RegressionTests
         }
     }
 
+    // A dilute gas above Tc started its PT density solve no lower than 0.15 rhoRed (the supercritical start candidates):
+    // Newton ran out of its step limit and fell back to bisection, which stopped at a 1e-8 pressure residual - 5 to 20
+    // times slower than any other PT state, and the pressure met only to ~1e-8 (ammonia at 416 K and 410 Pa: 8.8e-9; water at
+    // 700 K and 410 Pa: 5.5e-9). Found comparing every fluid with CoolProp 8 on a fine grid.
+    [TestMethod]
+    public void UpdatePT_DiluteGasAboveTc_MeetsThePressure()
+    {
+        var fluids = new IEngineeringFluid[] { new Ammonia(), new Water(), new CarbonDioxide(), new NButane(), new IsoButane(), new NPropane(), new R134a() };
+        foreach (IEngineeringFluid f in fluids)
+            foreach (double p in new[] { 1.0, 10.9, 409.7, 1e3, 1e4 })
+                foreach (double tOverTc in new[] { 1.0001, 1.02, 1.3, 1.7 })
+                {
+                    double T = tOverTc * f.CriticalTemperature.Kelvin;
+                    if (T > f.LimitTemperatureMax.Kelvin)
+                        continue;
+                    f.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(T));
+                    Assert.AreEqual(p, f.Pressure.Pascal, 1e-13 * p, $"{f.GetType().Name} at {p} Pa, {T} K");
+                }
+    }
+
     // Every state PH/PS return must match the input: they either find it or throw, never return something else.
     [TestMethod]
     public void UpdatePHAndPS_NeverReturnAStateThatMissesTheInput()
