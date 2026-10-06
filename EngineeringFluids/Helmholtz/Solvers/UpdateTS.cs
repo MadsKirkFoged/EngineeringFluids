@@ -29,8 +29,9 @@ internal static partial class Flash
         SetTS(local, temperature, entropy);
     }
 
-    // The TS flash itself, also the inner evaluator of the HS flash
-    private static void SetTS<TModel>(HelmholtzFluid<TModel> local, Temperature T, SpecificEntropy entropy) where TModel : struct, IHelmholtzModel<TModel>
+    // The TS flash itself, also the inner evaluator of the HS flash (which may ask for it without the dome-edge band:
+    // snap = false puts only a strictly saturated-or-inside entropy on the dome)
+    private static void SetTS<TModel>(HelmholtzFluid<TModel> local, Temperature T, SpecificEntropy entropy, bool snap = true) where TModel : struct, IHelmholtzModel<TModel>
     {
         MolarMass M = local.MolarMass;
         Molarity rhoc = TModel.ReducingMolarDensity; // the scale of the density bracket below
@@ -48,7 +49,8 @@ internal static partial class Flash
             // 1e-9 of the dome width would take in liquid kPa above the saturation pressure
             SpecificEntropy gasConstantPerMass = local.GasConstant / M;
             double sFloor = gasConstantPerMass.JoulePerKilogramKelvin;
-            double bandL = DomeEdgeBand * Math.Max(Math.Abs(sL), sFloor), bandV = DomeEdgeBand * Math.Max(Math.Abs(sV), sFloor);
+            double band = snap ? DomeEdgeBand : 0;
+            double bandL = band * Math.Max(Math.Abs(sL), sFloor), bandV = band * Math.Max(Math.Abs(sV), sFloor);
 
             if (sTarget >= sL - bandL && sTarget <= sV + bandV)
             {

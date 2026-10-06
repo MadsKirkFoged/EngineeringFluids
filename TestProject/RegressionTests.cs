@@ -74,6 +74,73 @@ public class RegressionTests
             }
     }
 
+    // A liquid a few Pa above its saturation pressure has a density (and entropy) within DomeEdgeBand of the saturated
+    // liquid's, which the DT (TS) flash inside the DH and DS (HS) searches puts ON the saturation line: h jumped by ~1e-8
+    // at the root itself and they threw "did not converge" - in a band of temperature for each distance from psat (water
+    // 1e-4 above psat: around 332 K). Found comparing every fluid with CoolProp 8 on a fine grid.
+    [TestMethod]
+    public void UpdateDHAndHS_ALiquidJustAboveItsSaturationPressure_IsFound()
+    {
+        var cases = new (IEngineeringFluid Fluid, double Tlo, double Thi, double Above)[]
+        {
+            (new Water(), 331.8, 332.3, 1e-4), (new Water(), 387.6, 388.0, 1e-5), (new Water(), 290.5, 291.0, 1e-3),
+            (new Ammonia(), 204.0, 204.5, 1e-4), (new Ammonia(), 239.5, 240.0, 1e-5), (new Ammonia(), 200.0, 200.5, 1e-5),
+        };
+        var failures = new System.Collections.Generic.List<string>();
+        foreach (var (f, tlo, thi, above) in cases)
+            for (double T = tlo; T <= thi; T += 0.01)
+            {
+                double p = f.GetSatPressure(Temperature.FromKelvin(T)).Pascal * (1 + above);
+                f.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(T));
+                Density d = f.Density;
+                Enthalpy h = f.Enthalpy;
+                SpecificEntropy s = f.Entropy;
+                foreach (string flash in new[] { "DH", "HS" })
+                {
+                    try
+                    {
+                        if (flash == "DH") f.UpdateDH(d, h); else f.UpdateHS(h, s);
+                        if (Math.Abs(f.Temperature.Kelvin - T) > 1e-6 * T)
+                            failures.Add($"{f.GetType().Name} {flash} at {T} K, psat x (1 + {above}): T={f.Temperature.Kelvin}");
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        failures.Add($"{f.GetType().Name} {flash} at {T} K, psat x (1 + {above}): {e.Message}");
+                    }
+                }
+            }
+        Assert.AreEqual(0, failures.Count, string.Join("\n", failures.Take(20)));
+    }
+
+    // The fast UpdatePS treats a target within 1e-3 J/kg/K of its (ancillary) dome as on it, and otherwise searches a
+    // single-phase bracket that stops 0.1 mK short of the ancillary Tsat: near Tc (ds/dT 15 J/kg/K per K) a gas a few
+    // 1e-5 K above saturation was in neither and it threw. It now falls back to the exact flash. Found comparing with CoolProp 8.
+    [TestMethod]
+    public void UpdatePS_AGasJustBelowItsSaturationPressureNearTc_IsFound()
+    {
+        var failures = new System.Collections.Generic.List<string>();
+        var a = new Ammonia();
+        for (double T = 380; T <= 400; T += 0.05)
+            foreach (double below in new[] { 1e-5, 1e-6, 1e-7 })
+            {
+                double p = a.GetSatPressure(Temperature.FromKelvin(T)).Pascal * (1 - below);
+                a.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(T), Phases.Gas); // (plain PT refuses within 1e-6 of psat, as CoolProp does here)
+                SpecificEntropy s = a.Entropy;
+                try
+                {
+                    a.UpdatePS(Pressure.FromPascal(p), s);
+                    // (near its dome the fast flash puts the state on its ancillary dome: s within a few 1e-3 J/kg/K)
+                    if (!(Math.Abs(a.Entropy.JoulePerKilogramKelvin - s.JoulePerKilogramKelvin) <= 1e-2))
+                        failures.Add($"{T} K, psat x (1 - {below}): s={a.Entropy.JoulePerKilogramKelvin} for {s.JoulePerKilogramKelvin}");
+                }
+                catch (InvalidOperationException e)
+                {
+                    failures.Add($"{T} K, psat x (1 - {below}): {e.Message}");
+                }
+            }
+        Assert.AreEqual(0, failures.Count, string.Join("\n", failures.Take(20)));
+    }
+
     // Every state PH/PS return must match the input: they either find it or throw, never return something else.
     [TestMethod]
     public void UpdatePHAndPS_NeverReturnAStateThatMissesTheInput()

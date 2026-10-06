@@ -123,8 +123,36 @@ internal static partial class Flash
                 $"UpdateHS: could not bracket a solution in [{lo:G6} K, {hi:G6} K]. h={hTarget} J/kg, s={entropy.JoulePerKilogramKelvin} J/kg/K is outside the supported range.");
 
         double root = RootFinder.Brent(Residual, lo, hi, flo, fhi, xTol: 1e-10);
-        if (!(Math.Abs(Residual(root)) <= 1e-9))
-            throw new InvalidOperationException($"UpdateHS: did not converge. h={hTarget} J/kg, s={entropy.JoulePerKilogramKelvin} J/kg/K.");
+        if (Math.Abs(Residual(root)) <= 1e-9)
+            return;
+
+        // A liquid within a few Pa of saturation has an entropy within DomeEdgeBand of the saturated liquid's, which the
+        // TS flash puts ON the saturation line: h jumps there by ~1e-8, at the root itself (ammonia at 200 K, 0.07 Pa
+        // above psat; found comparing with CoolProp 8 on a fine grid). Without the band the TS flash is continuous: its
+        // root next to the one found is the answer.
+        double Unsnapped(double TK)
+        {
+            if (TK == Tc)
+                TK = Math.BitIncrement(TK);
+            local.ClearTwoPhase();
+            SetTS(local, Temperature.FromKelvin(TK), entropy, snap: false);
+            return (local.Enthalpy.JoulePerKilogram - hTarget) / hScale;
+        }
+        try
+        {
+            double width = 1e-6 * root;
+            double a = Math.Max(root - width, lo), b = Math.Min(root + width, hi), fa = Unsnapped(a), fb = Unsnapped(b);
+            if (Math.Sign(fa) != Math.Sign(fb))
+            {
+                double t = RootFinder.Brent(Unsnapped, a, b, fa, fb, xTol: 1e-12);
+                if (Math.Abs(Unsnapped(t)) <= 1e-9)
+                    return;
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        {
+        }
+        throw new InvalidOperationException($"UpdateHS: did not converge. h={hTarget} J/kg, s={entropy.JoulePerKilogramKelvin} J/kg/K.");
     }
 
     // (h, s) of a liquid, solved directly: Newton's method in (tau, delta) on s M/R and h M/(R Tr), from the saturated
