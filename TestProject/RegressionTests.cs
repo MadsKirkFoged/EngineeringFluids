@@ -52,20 +52,26 @@ public class RegressionTests
     // In two-phase, MolarInternalEnergy, Gibbsmolar and the fugacity were evaluated at the bulk state (Tsat and the mixture
     // density), a point inside the dome that describes no real state: the molar internal energy disagreed with the mass one
     // (ammonia: by up to 300 times), and CO2's fugacity was 5e225 times CoolProp's. CoolProp weights the saturated phases'
-    // values by quality. Found comparing every fluid with CoolProp 8 on a fine grid.
+    // values by quality. Found comparing every fluid with CoolProp 8 on a fine grid. HMolarEnthalpy and MolarEntropy
+    // (public, outside IEngineeringFluid) had the same bulk-state evaluation.
     [TestMethod]
     public void TwoPhase_MolarInternalEnergyGibbsAndFugacity_AreTheSaturatedPhases()
     {
-        double scale = 0.01 * 8.314 * 405.56; // 1 % of R Tc, for values that cross zero
+        double scale = 0.01 * 8.314 * 405.56, sScale = 0.01 * 8.314; // 1 % of R Tc and of R, for values that cross zero
         foreach (double t in new[] { 220.0, 300.0, 400.0 })
             foreach (double q in new[] { 0.0, 0.3, 1.0 })
             {
                 var a = new Ammonia();
                 a.UpdateXTExact(q, Temperature.FromKelvin(t));
                 double M = a.MolarMass.KilogramPerMole, u = a.MolarInternalEnergy.JoulePerMole, g = a.Gibbsmolar.JoulePerMole;
+                double h = a.HMolarEnthalpy.JoulePerMole, s = a.MolarEntropy.JoulePerMoleKelvin;
                 string at = $"T={t} K, q={q}";
                 Assert.AreEqual(a.InternalEnergy.JoulePerKilogram * M, u, 1e-12 * Math.Max(Math.Abs(u), scale), at);
+                Assert.AreEqual(a.Enthalpy.JoulePerKilogram * M, h, 1e-12 * Math.Max(Math.Abs(h), scale), at);
+                Assert.AreEqual(a.Entropy.JoulePerKilogramKelvin * M, s, 1e-12 * Math.Max(Math.Abs(s), sScale), at);
                 Assert.AreEqual(CoolPropFunctions.PropsSI("Umolar", "T", t, "Q", q, "Ammonia"), u, 1e-9 * Math.Max(Math.Abs(u), scale), at);
+                Assert.AreEqual(CoolPropFunctions.PropsSI("Hmolar", "T", t, "Q", q, "Ammonia"), h, 1e-9 * Math.Max(Math.Abs(h), scale), at);
+                Assert.AreEqual(CoolPropFunctions.PropsSI("Smolar", "T", t, "Q", q, "Ammonia"), s, 1e-9 * Math.Max(Math.Abs(s), sScale), at);
                 Assert.AreEqual(CoolPropFunctions.PropsSI("Gmolar", "T", t, "Q", q, "Ammonia"), g, 1e-8 * Math.Max(Math.Abs(g), scale), at);
 
                 double phi = a.FugacityCoefficient;

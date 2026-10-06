@@ -274,7 +274,11 @@ public partial class HelmholtzFluid<TModel> : IEngineeringFluid where TModel : s
     // ---------------------------
     // Thermodynamic properties
     // ---------------------------
-    public MolarEntropy MolarEntropy => GasConstant * (Tau * (Alpha0_dTau + AlphaR_dTau) - Alpha0 - AlphaR);
+    // In two-phase the saturated phases' values weighted by quality, like Entropy (see MolarInternalEnergy)
+    public MolarEntropy MolarEntropy
+        => _isTwoPhase
+            ? (1.0 - _quality) * SatLiquidState().MolarEntropy + _quality * SatVaporState().MolarEntropy
+            : GasConstant * (Tau * (Alpha0_dTau + AlphaR_dTau) - Alpha0 - AlphaR);
 
     public SpecificEntropy Entropy
     {
@@ -313,8 +317,11 @@ public partial class HelmholtzFluid<TModel> : IEngineeringFluid where TModel : s
         }
     }
 
-    // Molar enthalpy (J/mol)
-    public MolarEnergy HMolarEnthalpy => GasConstant * Temperature * (1 + Tau * (Alpha0_dTau + AlphaR_dTau) + Delta * AlphaR_dDelta);
+    // Molar enthalpy (J/mol); in two-phase the saturated phases' values weighted by quality, like Enthalpy
+    public MolarEnergy HMolarEnthalpy
+        => _isTwoPhase
+            ? (1.0 - _quality) * SatLiquidState().HMolarEnthalpy + _quality * SatVaporState().HMolarEnthalpy
+            : GasConstant * Temperature * (1 + Tau * (Alpha0_dTau + AlphaR_dTau) + Delta * AlphaR_dDelta);
 
     public Enthalpy Enthalpy
     {
