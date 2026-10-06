@@ -436,9 +436,19 @@ internal static partial class Flash
         }
 
         if (Math.Sign(flo) == Math.Sign(fhi))
+        {
+            // The fast mode's dome is the ancillaries': a target outside its buffer (50 J/kg, 1e-3 J/kg/K) that lies within
+            // the 0.1 mK its bracket stops short of the ancillary Tsat is in neither - ammonia gas 3e-5 K above saturation at
+            // 385 K (where ds/dT is 15 J/kg/K per K) threw. The exact flash, which solves the dome, has it.
+            if (!exact)
+            {
+                UpdatePY(local, pTarget, yTarget, y, exact: true, name);
+                return;
+            }
             throw new InvalidOperationException(
                 $"{name}: could not bracket a single-phase solution in [{lo.Kelvin:G6} K, {hi.Kelvin:G6} K]. " +
                 $"P={pTarget.Pascal} Pa, {Describe(y, yTarget)} is likely outside the supported range.");
+        }
 
         // Illinois (regula falsi variant): robust - the bracket is never lost - and converges
         // superlinearly for a smooth, monotonic function like enthalpy vs. temperature at
