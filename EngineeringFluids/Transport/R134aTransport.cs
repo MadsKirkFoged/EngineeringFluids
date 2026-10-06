@@ -3,7 +3,7 @@ using EngineeringUnits.Fast;
 namespace EngineeringFluids.Transport;
 
 /// <summary>
-/// R134a: CoolProp 6.4.2dev's transport models and coefficients (TRANSPORT and ANCILLARIES.surface_tension of its
+/// R134a: CoolProp 8.0.0's transport models and coefficients (TRANSPORT and ANCILLARIES.surface_tension of its
 /// fluid file) - viscosity Huber-IECR-2003, thermal conductivity McLinden-IJR-2000, surface tension Mulero-JPCRD-2012.
 /// Generated from the fluid file by Tools/TransportCodegen.cs; ready for the fluid's IHelmholtzModel once its EOS exists.
 /// </summary>
@@ -14,7 +14,7 @@ public static class R134aTransport
         ViscosityDilute.CollisionIntegral(
             a: [0.355404, -0.464337, 0.0257353],
             t: [0, 1, 2],
-            C: 2.1357e-8, molarMass: MolarMass.FromKilogramPerMole(0.102031),
+            C: 2.1357e-08, molarMass: MolarMass.FromKilogramPerMole(0.102031),
             sigmaEta: Length.FromMeter(4.68932e-10), epsilonOverK: Temperature.FromKelvin(299.363)),
         ViscosityInitialDensity.RainwaterFriend(
             b: [-19.572881, 219.73999, -1015.3226, 2471.01251, -3375.1717, 2491.6597, -787.26086, 14.085455, -0.34664158],
@@ -22,7 +22,7 @@ public static class R134aTransport
             sigmaEta: Length.FromMeter(4.68932e-10), epsilonOverK: Temperature.FromKelvin(299.363)),
         ViscosityHigherOrder.ModifiedBatschinskiHildebrand(
             T_reduce: Temperature.FromKelvin(374.21), rhomolar_reduce: Molarity.FromMolesPerCubicMeter(5017.053),
-            a: [-0.0000206900719, 3.56029549e-7, 0.00000211101816, 0.0000139601415, -0.0000045643502, -0.00000351593275],
+            a: [-2.06900719e-05, 3.56029549e-07, 2.11101816e-06, 1.39601415e-05, -4.5643502e-06, -3.51593275e-06],
             d1: [1, 2, 2, 2, 2, 3],
             t1: [0, 6, 2, 0.5, -2, 0],
             gamma: [0, 0, 0, 0, 0, 0],
@@ -34,13 +34,13 @@ public static class R134aTransport
     /// <summary>McLinden-IJR-2000</summary>
     public static readonly ConductivityModel Conductivity = new(
         ConductivityDilute.RatioOfPolynomials(
-            A: [-0.0105248, 0.0000800982],
+            A: [-0.0105248, 8.00982e-05],
             n: [0, 1],
             B: [1.0],
             m: [0],
             T_reducing: Temperature.FromKelvin(1)),
         ConductivityResidual.Polynomial(
-            B: [0.00377406093, 0.010534223865, -0.002952794565, 0.00128672592],
+            B: [0.0037740609300000003, 0.010534223865, -0.002952794565, 0.00128672592],
             t: [0, 0, 0, 0],
             d: [1, 2, 3, 4],
             T_reducing: Temperature.FromKelvin(1), rhomass_reducing: Density.FromKilogramPerCubicMeter(515.249968352)),

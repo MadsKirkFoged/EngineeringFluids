@@ -4,13 +4,13 @@ using System;
 namespace EngineeringFluids.Transport;
 
 /// <summary>
-/// The dilute-gas (zero-density) viscosity eta0(T) [Pa s]: CoolProp 6.4's TRANSPORT.viscosity.dilute forms
-/// (TransportRoutines::viscosity_dilute_*). Built from a fluid file's coefficients through the factory methods, which
+/// The dilute-gas (zero-density) viscosity eta0(T) [Pa s]: CoolProp's TRANSPORT.viscosity.dilute forms
+/// (TransportRoutines::viscosity_dilute_*; unchanged from CoolProp 6.4 to 8.0, which adds CO2's Laesecke-Muzny form). Built from a fluid file's coefficients through the factory methods, which
 /// are named after the JSON "type" (or "hardcoded") value.
 /// </summary>
 public sealed class ViscosityDilute
 {
-    private enum Kind : byte { CollisionIntegral, KineticTheory, PowersOfT, PowersOfTr, CollisionIntegralPowersOfTstar, Ethane, Cyclohexane }
+    private enum Kind : byte { CollisionIntegral, KineticTheory, PowersOfT, PowersOfTr, CollisionIntegralPowersOfTstar, Ethane, Cyclohexane, CarbonDioxideLaesecke2017 }
 
     private readonly Kind _kind;
     private readonly PowerSum? _sum;
@@ -84,6 +84,12 @@ public sealed class ViscosityDilute
     /// <summary>"hardcoded": "Cyclohexane" - Tariq et al., JPCRD 43 (2014) 033101 (TransportRoutines::viscosity_dilute_cyclohexane)</summary>
     public static ViscosityDilute Cyclohexane { get; } = new(Kind.Cyclohexane);
 
+    /// <summary>
+    /// "hardcoded": "CarbonDioxideLaeseckeJPCRD2017" - Laesecke and Muzny, JPCRD 46 (2017) 013107, Eq. 4
+    /// (TransportRoutines::viscosity_dilute_CO2_LaeseckeJPCRD2017, CoolProp 8.0)
+    /// </summary>
+    public static ViscosityDilute CarbonDioxideLaesecke2017 { get; } = new(Kind.CarbonDioxideLaesecke2017);
+
     /// <summary>eta0 [Pa s] at <paramref name="temperature"/> [K]</summary>
     public double Evaluate(double temperature)
     {
@@ -114,9 +120,23 @@ public sealed class ViscosityDilute
                 double S_eta = Math.Exp(-1.5093 + 364.87 / T - 39537 / (T * T)); // nm^2
                 return 0.19592 * Math.Sqrt(T) / S_eta / 1e6;
             }
+            case Kind.CarbonDioxideLaesecke2017:
+                return CarbonDioxideLaeseckeDilute(T);
             default:
                 throw new InvalidOperationException($"Unknown dilute viscosity form {_kind}.");
         }
+    }
+
+    // Laesecke and Muzny 2017, Eq. 4, expression for expression as CoolProp 8.0 has it (with Math.Pow, the C runtime pow
+    // CoolProp calls, so the bits agree); pow(T, 1/3), which CoolProp writes three times, is evaluated once
+    private static double CarbonDioxideLaeseckeDilute(double T)
+    {
+        const double a0 = 1749.354893188350, a1 = -369.069300007128, a2 = 5423856.34887691, a3 = -2.21283852168356,
+                     a4 = -269503.247933569, a5 = 73145.021531826, a6 = 5.34368649509278;
+        double sqrtT = Math.Sqrt(T);
+        double cbrtT = Math.Pow(T, 1.0 / 3.0);
+        double den = a0 + a1 * Math.Pow(T, 1.0 / 6.0) + a2 * Math.Exp(a3 * cbrtT) + (a4 + a5 * cbrtT) / Math.Exp(cbrtT) + a6 * sqrtT;
+        return 0.0010055 * sqrtT / den; // Pa s
     }
 
     // Omega(2,2) = sum_{i=1..9} C_i (T*)^((i-1)/3 - 1) = (1/T*) sum C_i y^(i-1), y = cbrt(T*): Horner in y instead of

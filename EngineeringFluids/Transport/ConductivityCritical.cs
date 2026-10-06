@@ -4,12 +4,12 @@ using System;
 namespace EngineeringFluids.Transport;
 
 /// <summary>
-/// The critical enhancement of the thermal conductivity [W/m/K]: CoolProp 6.4's TRANSPORT.conductivity.critical forms
-/// (TransportRoutines::conductivity_critical_*).
+/// The critical enhancement of the thermal conductivity [W/m/K]: CoolProp's TRANSPORT.conductivity.critical forms
+/// (TransportRoutines::conductivity_critical_*; unchanged from CoolProp 6.4 to 8.0).
 /// </summary>
 public sealed class ConductivityCritical
 {
-    private enum Kind : byte { None, SimplifiedOlchowySengers, Ammonia, CarbonDioxideScalabrin2006, R123 }
+    private enum Kind : byte { None, SimplifiedOlchowySengers, Ammonia, R123 }
 
     private const double DoubleEpsilon = 2.220446049250313e-16; // C++ DBL_EPSILON
 
@@ -45,12 +45,6 @@ public sealed class ConductivityCritical
     public static ConductivityCritical Ammonia { get; } = new(Kind.Ammonia);
 
     /// <summary>
-    /// "hardcoded": "CarbonDioxideScalabrinJPCRD2006" - Scalabrin et al., JPCRD 35 (2006) 1549, Eqs. 5-6
-    /// (TransportRoutines::conductivity_critical_hardcoded_CO2_ScalabrinJPCRD2006)
-    /// </summary>
-    public static ConductivityCritical CarbonDioxideScalabrin2006 { get; } = new(Kind.CarbonDioxideScalabrin2006);
-
-    /// <summary>
     /// "hardcoded": "R123" - 0.486742e-2 exp(-100 (tau - 1)^4 - 7.08535 (delta - 1)^2) with the EOS's tau and delta
     /// (TransportRoutines::conductivity_critical_hardcoded_R123)
     /// </summary>
@@ -58,7 +52,7 @@ public sealed class ConductivityCritical
 
     /// <summary>
     /// "simplified_Olchowy_Sengers": the simplified crossover model of Olchowy and Sengers (Lemmon/Perkins form), as
-    /// CoolProp 6.4 evaluates it - including its use of the EOS's reducing state as the critical point, and returning 0
+    /// CoolProp (6.4 and 8.0 alike) evaluates it - including its use of the EOS's reducing state as the critical point, and returning 0
     /// when the reduced susceptibility difference X - X(T_ref) is below 10 DBL_EPSILON.
     /// </summary>
     /// <param name="reducingTemperature">The EOS's STATES.reducing T (CoolProp's Tc here)</param>
@@ -93,8 +87,6 @@ public sealed class ConductivityCritical
                 return OlchowySengers(in state);
             case Kind.Ammonia:
                 return AmmoniaThermalConductivity.Critical(state.Temperature, state.MassDensity);
-            case Kind.CarbonDioxideScalabrin2006:
-                return CarbonDioxideScalabrin(state.Temperature, state.MassDensity);
             case Kind.R123:
             {
                 const double a13 = 0.486742e-2, a14 = -100, a15 = -7.08535;
@@ -132,25 +124,5 @@ public sealed class ConductivityCritical
         double OMEGA_tilde0 = 2.0 / pi * (1.0 - Math.Exp(-1.0 / (1.0 / (qD * zeta) + 1.0 / 3.0 * (zeta * qD) * (zeta * qD) / delta / delta)));
 
         return rhomolar * cp * _R0 * _k * T / (6 * pi * mu * zeta) * (OMEGA_tilde - OMEGA_tilde0);
-    }
-
-    // Scalabrin et al. 2006, Eqs. 5 and 6, as CoolProp writes them (pow(x, 2) as x*x, pow(rhor, 3) as rhor*rhor*rhor)
-    private static double CarbonDioxideScalabrin(double T, double rhomass)
-    {
-        const double nc = 0.775547504e-3 * 4.81384;
-        const double a1 = 3.0, a2 = 6.70697, a3 = 0.94604, a4 = 0.30, a5 = 0.30, a6 = 0.39751, a7 = 0.33791,
-                     a8 = 0.77963, a9 = 0.79857, a10 = 0.90, a11 = 0.02, a12 = 0.20;
-        double Tr = T / 304.1282, rhor = rhomass / 467.6;
-
-        double oneMinusTr = 1 - Tr;
-        double alpha = 1 - a10 * Math.Acosh(1 + a11 * Math.Pow(oneMinusTr * oneMinusTr, a12));
-
-        double x2 = a2 * (Tr - 1), x3 = a3 * (rhor - 1);
-        double numer = rhor * Math.Exp(-(rhor * rhor * rhor) / a1 - x2 * x2 - x3 * x3);
-        double rhorMinus1 = rhor - 1;
-        double braced = (1 - 1 / Tr) + a4 * Math.Pow(rhorMinus1 * rhorMinus1, 0.5 / a5);
-        double x7 = a7 * (rhor - alpha);
-        double denom = Math.Pow(Math.Pow(braced * braced, a6) + Math.Pow(x7 * x7, a8), a9);
-        return nc * numer / denom;
     }
 }

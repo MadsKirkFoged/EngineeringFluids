@@ -4,15 +4,18 @@ using System;
 namespace EngineeringFluids.Transport;
 
 /// <summary>
-/// The higher-order (residual) viscosity contribution [Pa s]: CoolProp 6.4's TRANSPORT.viscosity.higher_order forms
-/// (TransportRoutines::viscosity_higher_order_*).
+/// The higher-order (residual) viscosity contribution [Pa s]: CoolProp's TRANSPORT.viscosity.higher_order forms
+/// (TransportRoutines::viscosity_higher_order_*; unchanged from CoolProp 6.4 to 8.0, which adds CO2's Laesecke-Muzny form).
 /// </summary>
 public sealed class ViscosityHigherOrder
 {
-    private enum Kind : byte { ModifiedBatschinskiHildebrand, FrictionTheory, Ethane }
+    private enum Kind : byte { ModifiedBatschinskiHildebrand, FrictionTheory, Ethane, CarbonDioxideLaesecke2017 }
 
     private readonly Kind _kind;
     private readonly double _tReduce, _rhoReduce;
+
+    // CO2 (Laesecke and Muzny 2017): the triple-point liquid viscosity eta_tL [Pa s]; _tReduce is the triple-point temperature
+    private readonly double _etaTL;
 
     // modified Batschinski-Hildebrand
     private readonly PowerTerms? _s;              // sum a delta^d1 tau^t1 exp(gamma delta^l)
@@ -91,6 +94,31 @@ public sealed class ViscosityHigherOrder
     /// <summary>"hardcoded": "Ethane" - Friend, Ingham and Ely, JPCRD 20 (1991) 275 (TransportRoutines::viscosity_ethane_higher_order_hardcoded)</summary>
     public static ViscosityHigherOrder Ethane { get; } = new(Kind.Ethane, 305.33, 6870);
 
+    // Laesecke and Muzny 2017: the triple-point liquid density [kg/m3] and the Eq. 8 constants
+    private const double CarbonDioxideRhoTL = 1178.53;
+    private const double CarbonDioxideC1 = 0.360603235428487, CarbonDioxideC2 = 0.121550806591497, CarbonDioxideGamma = 8.06282737481277;
+
+    /// <summary>
+    /// "hardcoded": "CarbonDioxideLaeseckeJPCRD2017" - Laesecke and Muzny, JPCRD 46 (2017) 013107, Eqs. 8-9
+    /// (TransportRoutines::viscosity_CO2_higher_order_hardcoded_LaeseckeJPCRD2017, CoolProp 8.0):
+    /// eta_tL (c1 Tr rhor^3 + (rhor^2 + rhor^gamma) / (Tr - c2)), Tr = T/T_triple, rhor = rho_mass / 1178.53 kg/m3, with
+    /// eta_tL = rho_tL^(2/3) sqrt(R T_triple) / (M^(1/6) 84446887.43579945). CoolProp takes T_triple, R and M from the EOS.
+    /// </summary>
+    /// <param name="tripleTemperature">The EOS's triple-point temperature (CoolProp's Ttriple: EOS.STATES.sat_min_liquid.T)</param>
+    /// <param name="eosMolarMass">The EOS's molar mass</param>
+    /// <param name="gasConstant">The EOS's gas constant</param>
+    public static ViscosityHigherOrder CarbonDioxideLaesecke2017(Temperature tripleTemperature, MolarMass eosMolarMass, MolarEntropy gasConstant)
+    {
+        double Tt = tripleTemperature.Kelvin;
+        // Eq. 9, as CoolProp writes it (it evaluates this on every call; it depends on the EOS's constants only)
+        double eta_tL = Math.Pow(CarbonDioxideRhoTL, 2.0 / 3.0) * Math.Sqrt(gasConstant.JoulePerMoleKelvin * Tt)
+                        / (Math.Pow(eosMolarMass.KilogramPerMole, 1.0 / 6.0) * 84446887.43579945);
+        return new ViscosityHigherOrder(Tt, eta_tL);
+    }
+
+    private ViscosityHigherOrder(double tripleTemperature, double etaTL) : this(Kind.CarbonDioxideLaesecke2017, tripleTemperature, double.NaN)
+        => _etaTL = etaTL;
+
     // Ethane: 15.977 sum1/(1 + sum2) / 1e6, sum = g delta^r tau^s, terms 1..9 and 10..11
     private static readonly PowerTerms EthaneSum1 = new(
         [0.47177003, -0.23950311, 0.39808301, -0.27343335, 0.35192260, -0.21101308, -0.00478579, 0.07378129, -0.030435255],
@@ -121,6 +149,12 @@ public sealed class ViscosityHigherOrder
                 double sum1 = EthaneSum1.Evaluate(delta, tau);
                 double sum2 = EthaneSum2.Evaluate(delta, tau);
                 return 15.977 * sum1 / (1 + sum2) / 1e6;
+            }
+            case Kind.CarbonDioxideLaesecke2017:
+            {
+                // Eq. 8, expression for expression (Math.Pow, as CoolProp's pow, for the integer powers too)
+                double Tr = state.Temperature / _tReduce, rhor = state.MassDensity / CarbonDioxideRhoTL;
+                return _etaTL * (CarbonDioxideC1 * Tr * Math.Pow(rhor, 3) + (Math.Pow(rhor, 2) + Math.Pow(rhor, CarbonDioxideGamma)) / (Tr - CarbonDioxideC2));
             }
             default:
                 throw new InvalidOperationException($"Unknown higher-order viscosity form {_kind}.");

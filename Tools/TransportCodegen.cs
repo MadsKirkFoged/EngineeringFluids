@@ -4,8 +4,10 @@
 //   dotnet run Tools/TransportCodegen.cs -- <directory of CoolProp fluid JSON files> <output directory> <FluidName:ClassName>...
 //   e.g. dotnet run Tools/TransportCodegen.cs -- C:\cpjson EngineeringFluids\Transport CarbonDioxide:CarbonDioxideTransport
 //
-// Use the fluid files of the CoolProp version EngineeringFluids matches (6.4.2dev, as SharpFluids 3.0.510 ships it): the
-// coefficient texts are copied verbatim, so the C# literals parse to the same doubles CoolProp reads. Forms the generic
+// Use the fluid files of the CoolProp version EngineeringFluids matches (8.0.0, as SharpFluids 3.0.518 ships it; dump them
+// with get_fluid_param_string(fluid, "JSON")): the coefficient texts are copied verbatim, so the C# literals parse to the
+// same doubles CoolProp reads. (CoolProp 8 parses its fluid files with nlohmann::json, correctly rounded; CoolProp 6.4's
+// rapidjson parse was not, so a few 6.4 coefficients differed from their decimal text by an ulp.) Forms the generic
 // classes do not cover (ECS, Chung, rho*sr, the hardcoded Water/HeavyWater/... models) stop the generator with an error.
 using System.Text;
 using System.Text.Json.Nodes;
@@ -38,7 +40,7 @@ foreach (string spec in args.Skip(2))
     sb.AppendLine("namespace EngineeringFluids.Transport;");
     sb.AppendLine();
     sb.AppendLine("/// <summary>");
-    sb.AppendLine($"/// {name}: CoolProp 6.4.2dev's transport models and coefficients (TRANSPORT and ANCILLARIES.surface_tension of its");
+    sb.AppendLine($"/// {name}: CoolProp 8.0.0's transport models and coefficients (TRANSPORT and ANCILLARIES.surface_tension of its");
     sb.AppendLine($"/// fluid file) - viscosity {visc["BibTeX"]}, thermal conductivity {cond["BibTeX"]}, surface tension {st?["BibTeX"]}.");
     sb.AppendLine("/// Generated from the fluid file by Tools/TransportCodegen.cs; ready for the fluid's IHelmholtzModel once its EOS exists.");
     sb.AppendLine("/// </summary>");
@@ -48,7 +50,7 @@ foreach (string spec in args.Skip(2))
     if (Has(visc, "type") && Str(visc, "type") == "rhosr-CS")
         sb.AppendLine($"    public static readonly ViscosityModel Viscosity = ViscosityModel.RhoSr(\n        C: {Num(visc["C"])},\n        c_liq: {Arr(visc["c_liq"])},\n        c_vap: {Arr(visc["c_vap"])},\n        rhosr_critical: {Num(visc["rhosr_critical"])},\n        kineticTheoryDilute: {KineticTheory(visc, eos, reducing)});");
     else
-        sb.AppendLine($"    public static readonly ViscosityModel Viscosity = new(\n        {ViscosityDilute(visc, eos, reducing)},\n        {InitialDensity(visc)},\n        {HigherOrder(visc["higher_order"]!)});");
+        sb.AppendLine($"    public static readonly ViscosityModel Viscosity = new(\n        {ViscosityDilute(visc, eos, reducing)},\n        {InitialDensity(visc)},\n        {HigherOrder(visc["higher_order"]!, eos)});");
     sb.AppendLine();
     string? conductivity = null, gap = null;
     try
@@ -109,6 +111,7 @@ static string ViscosityDilute(JsonNode visc, JsonNode eos, JsonNode reducing)
         {
             "Ethane" => "ViscosityDilute.Ethane",
             "Cyclohexane" => "ViscosityDilute.Cyclohexane",
+            "CarbonDioxideLaeseckeJPCRD2017" => "ViscosityDilute.CarbonDioxideLaesecke2017",
             var h => throw new NotSupportedException("hardcoded dilute viscosity " + h),
         };
     return Str(d, "type") switch
@@ -135,12 +138,14 @@ static string InitialDensity(JsonNode visc)
     };
 }
 
-static string HigherOrder(JsonNode h)
+static string HigherOrder(JsonNode h, JsonNode eos)
 {
     if (Has(h, "hardcoded"))
         return Str(h, "hardcoded") switch
         {
             "Ethane" => "ViscosityHigherOrder.Ethane",
+            // CoolProp takes the triple-point temperature (EOS.STATES.sat_min_liquid.T), molar mass and gas constant from the EOS
+            "CarbonDioxideLaeseckeJPCRD2017" => $"ViscosityHigherOrder.CarbonDioxideLaesecke2017(\n            tripleTemperature: {K(eos["STATES"]!["sat_min_liquid"]!["T"])}, eosMolarMass: MolarMass.FromKilogramPerMole({Num(eos["molar_mass"])}),\n            gasConstant: MolarEntropy.FromJoulePerMoleKelvin({Num(eos["gas_constant"])}))",
             var x => throw new NotSupportedException("hardcoded higher-order viscosity " + x),
         };
     switch (Str(h, "type"))
@@ -174,6 +179,7 @@ static string ConductivityDilute(JsonNode d)
         {
             "none" => "ConductivityDilute.None",
             "Ethane" => "ConductivityDilute.Ethane(Viscosity.Dilute)",
+            "CarbonDioxideHuberJPCRD2016" => "ConductivityDilute.CarbonDioxideHuber2016",
             var h => throw new NotSupportedException("hardcoded dilute conductivity " + h),
         };
     return Str(d, "type") switch
@@ -203,7 +209,6 @@ static string ConductivityCritical(JsonNode c, JsonNode reducing)
         {
             "None" => "ConductivityCritical.None",
             "Ammonia" => "ConductivityCritical.Ammonia",
-            "CarbonDioxideScalabrinJPCRD2006" => "ConductivityCritical.CarbonDioxideScalabrin2006",
             "R123" => "ConductivityCritical.R123",
             var h => throw new NotSupportedException("hardcoded critical conductivity " + h),
         };

@@ -4,12 +4,12 @@ using System;
 namespace EngineeringFluids.Transport;
 
 /// <summary>
-/// The dilute-gas thermal conductivity lambda0 [W/m/K]: CoolProp 6.4's TRANSPORT.conductivity.dilute forms
-/// (TransportRoutines::conductivity_dilute_*).
+/// The dilute-gas thermal conductivity lambda0 [W/m/K]: CoolProp's TRANSPORT.conductivity.dilute forms
+/// (TransportRoutines::conductivity_dilute_*; unchanged from CoolProp 6.4 to 8.0, which adds CO2's Huber form).
 /// </summary>
 public sealed class ConductivityDilute
 {
-    private enum Kind : byte { None, RatioOfPolynomials, Eta0AndPoly, Ethane }
+    private enum Kind : byte { None, RatioOfPolynomials, Eta0AndPoly, Ethane, CarbonDioxideHuber2016 }
 
     private readonly Kind _kind;
     private readonly PowerSum? _numerator, _denominator;
@@ -59,6 +59,13 @@ public sealed class ConductivityDilute
     public static ConductivityDilute Ethane(ViscosityDilute viscosityDilute)
         => new(Kind.Ethane, viscosityDilute: viscosityDilute ?? throw new ArgumentNullException(nameof(viscosityDilute)));
 
+    /// <summary>
+    /// "hardcoded": "CarbonDioxideHuberJPCRD2016" - Huber et al., JPCRD 45 (2016) 013102, Eq. 3
+    /// (TransportRoutines::conductivity_dilute_hardcoded_CO2_HuberJPCRD2016, CoolProp 8.0):
+    /// tau^-0.5 / (L0 + L1 tau + L2 tau^2 + L3 tau^3) mW/m/K with the EOS's tau = T_reducing/T.
+    /// </summary>
+    public static ConductivityDilute CarbonDioxideHuber2016 { get; } = new(Kind.CarbonDioxideHuber2016);
+
     /// <summary>lambda0 [W/m/K] at the state</summary>
     public double Evaluate<TState>(in TState state) where TState : struct, ITransportState
     {
@@ -89,6 +96,14 @@ public sealed class ConductivityDilute
                 double tau = 305.33 / T, Tstar = T / e_k;
                 double fint = 1.7104147 - 0.6936482 / Tstar;
                 return 0.276505e-3 * (_viscosityDilute!.Evaluate(T) * 1e6) * (3.75 - fint * (tau * tau * state.Alpha0_dTau2 + 1.5));
+            }
+            case Kind.CarbonDioxideHuber2016:
+            {
+                // expression for expression as CoolProp 8.0 (Math.Pow, as CoolProp's pow, for the integer powers too)
+                const double l0 = 0.0151874307, l1 = 0.0280674040, l2 = 0.0228564190, l3 = -0.00741624210;
+                double tau = state.Tau;
+                double lambda_0 = Math.Pow(tau, -0.5) / (l0 + l1 * tau + l2 * Math.Pow(tau, 2) + l3 * Math.Pow(tau, 3)); // mW/m/K
+                return lambda_0 / 1000;
             }
             default:
                 throw new InvalidOperationException($"Unknown dilute conductivity form {_kind}.");

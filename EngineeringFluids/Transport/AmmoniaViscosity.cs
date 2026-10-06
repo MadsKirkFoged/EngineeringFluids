@@ -31,10 +31,11 @@ public static class AmmoniaViscosity
     };
     private const double AvogadroNumber = 6.02214129e23; // 1/mol, the value CoolProp uses here
 
-    // Higher-order terms: sum a_i * delta^d_i * tau^t_i, delta = rho/13211.8 mol/m3, tau = 405.4 K / T
+    // Higher-order terms: sum a_i * delta^d_i * tau^t_i, delta = rho/13211.8 mol/m3, tau = 405.4 K / T. H2 is the double
+    // CoolProp 8 reads for the fluid file's 3.4760743039321816e-05 (CoolProp 6.4's rapidjson parse was an ulp above)
     private const double RhoReducing = 13211.8; // mol/m3
     private const double TReducing = 405.4;     // K
-    private const double H0 = 4.005040600989671e-06, H1 = -1.4107915123955129e-05, H2 = 3.476074303932182e-05,
+    private const double H0 = 4.005040600989671e-06, H1 = -1.4107915123955129e-05, H2 = 3.4760743039321816e-05,
                          H3 = 4.631310990138071e-06, H4 = -3.937374461785061e-06, H5 = -1.200075068367531e-05,
                          H6 = 1.9284977991745305e-06;
 

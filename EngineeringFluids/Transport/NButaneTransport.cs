@@ -3,7 +3,7 @@ using EngineeringUnits.Fast;
 namespace EngineeringFluids.Transport;
 
 /// <summary>
-/// n-Butane: CoolProp 6.4.2dev's transport models and coefficients (TRANSPORT and ANCILLARIES.surface_tension of its
+/// n-Butane: CoolProp 8.0.0's transport models and coefficients (TRANSPORT and ANCILLARIES.surface_tension of its
 /// fluid file) - viscosity Vogel-HTHP-1999, thermal conductivity Perkins-JCED-2002-nButane, surface tension Mulero-JPCRD-2012.
 /// Generated from the fluid file by Tools/TransportCodegen.cs; ready for the fluid's IHelmholtzModel once its EOS exists.
 /// </summary>
@@ -14,7 +14,7 @@ public static class NButaneTransport
         ViscosityDilute.CollisionIntegral(
             a: [0.17067154, -0.48879666, 0.039038856],
             t: [0, 1, 2],
-            C: 2.1357e-8, molarMass: MolarMass.FromKilogramPerMole(0.0581222),
+            C: 2.1357e-08, molarMass: MolarMass.FromKilogramPerMole(0.0581222),
             sigmaEta: Length.FromMeter(5.7335e-10), epsilonOverK: Temperature.FromKelvin(280.51)),
         ViscosityInitialDensity.RainwaterFriend(
             b: [-19.572881, 219.73999, -1015.3226, 2471.01251, -3375.1717, 2491.6597, -787.26086, 14.085455, -0.34664158],
@@ -22,13 +22,13 @@ public static class NButaneTransport
             sigmaEta: Length.FromMeter(5.7335e-10), epsilonOverK: Temperature.FromKelvin(280.51)),
         ViscosityHigherOrder.ModifiedBatschinskiHildebrand(
             T_reduce: Temperature.FromKelvin(425.125), rhomolar_reduce: Molarity.FromMolesPerCubicMeter(3920),
-            a: [-0.0000547737770846, 0.0000580898623034, 0.0000352658446259, -0.0000396682203832, -0.00000183729542151, 0.0, -8.33262985358e-7, 0.00000193837020663],
+            a: [-5.47737770846e-05, 5.80898623034e-05, 3.52658446259e-05, -3.96682203832e-05, -1.83729542151e-06, 0.0, -8.33262985358e-07, 1.93837020663e-06],
             d1: [2, 2, 3, 3, 4, 4, 5, 5],
             t1: [0, 1, 0, 1, 0, 1, 0, 1],
             gamma: [0, 0, 0, 0, 0, 0, 0, 0],
             l: [1, 1, 1, 1, 1, 1, 1, 1],
             f: [0.000188075903903], d2: [1], t2: [0],
-            g: [2.30873963359, 2.034040372542396], h: [0, -0.5],
+            g: [2.30873963359, 2.0340403725423957], h: [0, -0.5],
             p: [1], q: [0]));
 
     /// <summary>Perkins-JCED-2002-nButane</summary>
