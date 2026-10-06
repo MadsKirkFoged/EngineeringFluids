@@ -343,6 +343,84 @@ internal static class DomeTracer<TModel> where TModel : struct, IHelmholtzModel<
         }
     }
 
+    // Beyond this the model's tabulated critical temperature is not the EOS's own, rounded: there the dome is still open
+    // (or already closed), and sqrt(theta) toward a closing point that is not the dome's does not fit. Below it the
+    // difference is invisible to the tables (the dome's own density scatter in the last microkelvin is ~1e-5): CO2's,
+    // ammonia's and water's critical points are their EOS's to 3e-9, 2.7e-8 and 2e-11 K; R134a's is 1.97 mK below it.
+    private const double CriticalTolerance = 1e-6; // K
+
+    /// <summary>
+    /// The fluid with the dome's closing point moved to the EOS's own critical point, if the model's tabulated one is not
+    /// it (beyond <see cref="CriticalTolerance"/>) - CoolProp's R134a: Tc = 374.21 K, rhoc = 5017.053 mol/m3 are not
+    /// Tillner-Roth's critical point, 1.97 mK higher, and its dome is still 0.7% wide at 374.21 K. Otherwise unchanged.
+    /// </summary>
+    public static FluidInfo OnEosCriticalPoint(FluidInfo f, TextWriter log)
+    {
+        if (!EosCriticalPoint(f, out double tc, out double rhoc))
+        {
+            log.WriteLine($"  the EOS critical point (dp/drho = d2p/drho2 = 0) did not converge from the model's; the dome closes at the model's");
+            return f;
+        }
+        if (Math.Abs(tc - f.Tc) <= CriticalTolerance)
+            return f;
+        log.WriteLine(FormattableString.Invariant(
+            $"  the EOS's own critical point is T = {tc:R} K ({(tc - f.Tc) * 1e3:+0.000;-0.000} mK from the model's {f.Tc:R} K), rhoc = {rhoc:R} mol/m3 ({rhoc / f.RhoC - 1:+0.0E+0;-0.0E+0} from the model's): the dome is traced to it and the tables close there"));
+        return f with { Tc = tc, RhoC = rhoc };
+    }
+
+    /// <summary>
+    /// Where (dp/drho)_T and (d2p/drho2)_T vanish: Newton in (T, delta) from the model's tabulated critical point, on
+    /// D = (dp/drho)/(RT) = 1 + 2 delta alphaR_delta + delta^2 alphaR_deltadelta and its central difference in delta (the
+    /// model has no third delta derivative), with a finite-difference Jacobian.
+    /// </summary>
+    internal static bool EosCriticalPoint(FluidInfo f, out double tc, out double rhoc)
+    {
+        double D(double t, double delta)
+        {
+            double tau = f.ReducingT / t;
+            TModel isotherm = TModel.AtTau(tau, Math.Log(tau));
+            isotherm.ResidualDelta(delta, out double a1, out double a2);
+            return 1 + 2 * delta * a1 + delta * delta * a2;
+        }
+        // D and dD/ddelta (central difference, 1e-4 relative: its truncation error moves delta by ~1e-9, T by far less)
+        (double D, double Dd) Conditions(double t, double delta)
+        {
+            double h = 1e-4 * delta;
+            return (D(t, delta), (D(t, delta + h) - D(t, delta - h)) / (2 * h));
+        }
+
+        // Converged once two steps in a row are below 1e-10 in T and 1e-7 in delta: where the EOS's critical point is its
+        // reducing point (CO2, ammonia, water) the iterates then jitter at the noise of dD/ddelta, ~1e-11 K and ~1e-8
+        double T = f.Tc, d = f.RhoC / f.ReducingRho;
+        int small = 0;
+        for (int it = 0; it < 100; it++)
+        {
+            var (f1, f2) = Conditions(T, d);
+            double hT = 1e-7 * T, hD = 1e-6 * d;
+            var (t1, t2) = Conditions(T + hT, d);
+            var (d1, d2) = Conditions(T, d + hD);
+            double j11 = (t1 - f1) / hT, j12 = (d1 - f1) / hD, j21 = (t2 - f2) / hT, j22 = (d2 - f2) / hD;
+            double det = j11 * j22 - j12 * j21;
+            double dT = -(f1 * j22 - j12 * f2) / det, dd = -(j11 * f2 - f1 * j21) / det;
+            if (!double.IsFinite(dT) || !double.IsFinite(dd))
+                break;
+            // never more than 1% per step: the start is the tabulated point, close by
+            dT = Math.Clamp(dT, -0.01 * T, 0.01 * T);
+            dd = Math.Clamp(dd, -0.01 * d, 0.01 * d);
+            T += dT;
+            d += dd;
+            small = Math.Abs(dT) < 1e-10 * T && Math.Abs(dd) < 1e-7 * d ? small + 1 : 0;
+            if (small == 2)
+            {
+                tc = T;
+                rhoc = d * f.ReducingRho;
+                return true;
+            }
+        }
+        tc = rhoc = double.NaN;
+        return false;
+    }
+
     // Median over a window of +-half points
     private static double[] LocalMedian(List<double> x, int half)
     {

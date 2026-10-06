@@ -188,6 +188,8 @@ internal static class Validation<TModel> where TModel : struct, IHelmholtzModel<
         for (double th = Math.ScaleB(1, -8); th >= Math.ScaleB(1, -22); th *= Math.Pow(2, -1.0 / 16)) ts.Add(f.Tc * (1 - th));
         foreach (double t in ts)
         {
+            if (t >= f.ModelTc)
+                continue;   // SolveAtT ends at the model's Tc (below the EOS's, where the tables close)
             total++;
             try
             {

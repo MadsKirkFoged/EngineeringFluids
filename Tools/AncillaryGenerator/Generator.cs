@@ -13,6 +13,12 @@ namespace AncillaryGenerator;
 internal sealed record Targets(double P, double Rho, double T, double Kappa)
 {
     public static readonly Targets Default = new(1e-10, 1e-10, 1e-8, 3);
+
+    /// <summary>
+    /// The relative accuracy of p(T) and the densities between the model's Tc and the EOS's own critical point above it,
+    /// where the tables close (R134a's last 1.97 mK): no flash and no SolveAtT reads them there
+    /// </summary>
+    public const double BeyondModelTc = 1e-6;
 }
 
 /// <summary>Traces the dome of <typeparamref name="TModel"/>'s EOS, fits the four tables, checks them and writes them out.</summary>
@@ -23,6 +29,7 @@ internal static class Generator<TModel> where TModel : struct, IHelmholtzModel<T
         var clock = Stopwatch.StartNew();
         FluidInfo f = FluidInfo.Of<TModel>();
         log.WriteLine(Inv($"{f.Prefix}: Tc = {f.Tc} K, Ttriple = {f.Ttriple} K, rhoc = {f.RhoC} mol/m3"));
+        f = DomeTracer<TModel>.OnEosCriticalPoint(f, log);
 
         Dome d = DomeTracer<TModel>.Trace(f, log);
         log.WriteLine(Inv($"  EOS critical pressure p(Tc, rhoc) = {d.PcEos:R} Pa; triple-point saturation pressure {d.P[0]:R} Pa (started from {d.Seed})"));
@@ -50,6 +57,11 @@ internal static class Generator<TModel> where TModel : struct, IHelmholtzModel<T
             th[i] = f.Theta(d.T[i]);
             allowP[i] = Math.Max(targets.P, targets.Kappa * d.NoiseP[i]);
             allowRho[i] = Math.Max(targets.Rho, targets.Kappa * d.NoiseRho[i]);
+            if (d.T[i] > f.ModelTc)
+            {
+                allowP[i] = Math.Max(allowP[i], Targets.BeyondModelTc);
+                allowRho[i] = Math.Max(allowRho[i], Targets.BeyondModelTc);
+            }
         }
 
         // The four fits are independent: in parallel, each with its own diagnostics log

@@ -101,6 +101,14 @@ public sealed class FluidParityDefinition
     /// </summary>
     public double SaturationPressureNoise { get; init; }
 
+    /// <summary>
+    /// The highest temperature and pressure GetSatPressure and GetSatTemperature are compared at (defaults: 5 mK below
+    /// Tc and 0.9999 Pc) - lower for a fluid whose CoolProp saturation stops solving the dome below Tc (R134a's
+    /// critical-region splines)
+    /// </summary>
+    public double SaturationHelperTmax { get; init; } = double.NaN;
+    public double SaturationHelperPmax { get; init; } = double.NaN;
+
     /// <summary>A flash that does not apply to a state (e.g. a CoolProp gap the fluid's Known* tests pin)</summary>
     public Func<string, FluidParityState, bool>? Excluded { get; init; }
 
@@ -445,9 +453,7 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         if (c.Name is "Pressure" && sf.D > Setup.RhoCrit && Math.Abs(sf.P) < LiquidPressureFloor)
             return c.Tol * LiquidPressureFloor / Math.Max(Math.Abs(sf.P), c.Floor);
 
-        // (as in the comparison: a two-phase quality a rounding error outside [0, 1] is the saturation line - CoolProp's
-        // PH and PS give -8e-17 for n-butane's saturated liquid at 11 Pa, where vV/vL is 1.5e6)
-        if (sf.Q is >= -1e-12 and <= 1 + 1e-12)
+        if (SharpFluidsQuality(sf) >= 0)
         {
             double qualityTerm = TwoPhaseQualityTol * sf.D * Math.Abs(1 / sf.GasD - 1 / sf.LiqD);
             if (c.Name is "Density")
@@ -458,6 +464,15 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         }
         return c.Tol;
     }
+
+    // SharpFluids' quality as a two-phase quality in [0, 1], or -1 for single phase, the same for the comparison and the
+    // tolerances: its "two-phase" quality can be a rounding error outside [0, 1] (-3e-13 is the saturated liquid; its PH
+    // and PS give -8e-17 for n-butane's saturated liquid at 11 Pa, where vV/vL is 1.5e6), and a quality in [0, 1] with a
+    // single-phase label is a sentinel too: on a saturation line its DT flash reports a single-phase state (Phase Gas)
+    // with quality 1 (R134a; n-butane's saturated vapour 1 K below Tc)
+    private static double SharpFluidsQuality(Snapshot sf)
+        => sf.Q is >= -1e-12 and <= 1 + 1e-12 && (Phases)sf.Phase is not (Phases.Liquid or Phases.Gas or Phases.Supercritical
+            or Phases.SupercriticalGas or Phases.SupercriticalLiquid) ? Math.Clamp(sf.Q, 0, 1) : -1;
 
     // ------------------------------------------------------------------
     // The comparison
@@ -516,11 +531,7 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
             // Quality: SharpFluids' sentinels mean single phase. A state on a saturation line may be called saturated
             // (q = 0/1, or within 1e-9 of it) by one system and single-phase by the other - the same physical state,
             // whose T, p, rho, h and s are still compared below.
-            // (SharpFluids' "two-phase" quality can be a rounding error outside [0, 1]: -3e-13 is the saturated liquid; and
-            // a quality in [0, 1] with a single-phase label is a sentinel too: CoolProp's DT flash gives q = 1 with phase Gas
-            // for n-butane's saturated vapour 1 K below Tc)
-            bool sfSinglePhaseLabel = (Phases)sf.Phase is Phases.Gas or Phases.Liquid or Phases.Supercritical or Phases.SupercriticalGas or Phases.SupercriticalLiquid;
-            double sfQ = sf.Q is >= -1e-12 and <= 1 + 1e-12 && !sfSinglePhaseLabel ? Math.Clamp(sf.Q, 0, 1) : -1;
+            double sfQ = SharpFluidsQuality(sf);
             double twoPhaseQ = sfQ == -1 ? ef.Q : sfQ;
             bool boundaryAmbiguity = (sfQ == -1) != (ef.Q == -1) && (state.OnSaturationLine || twoPhaseQ <= 1e-9 || twoPhaseQ >= 1 - 1e-9);
             if (!boundaryAmbiguity)
@@ -641,9 +652,11 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         FluidParityDefinition d = Setup;
         var f = new Fluid(d.SharpFluids);
 
-        // From the triple-point pressure to 0.9999 Pc, and from the triple point to 5 mK below Tc
-        double[] pressures = Enumerable.Range(0, 30).Select(i => i == 0 ? d.Ptriple : Math.Exp(Math.Log(d.Ptriple) + i * (Math.Log(0.9999 * d.Pc) - Math.Log(d.Ptriple)) / 29)).ToArray();
-        double[] temperatures = Enumerable.Range(0, 30).Select(i => d.Ttriple + i * (d.Tc - 5e-3 - d.Ttriple) / 29).ToArray();
+        // From the triple-point pressure to 0.9999 Pc, and from the triple point to 5 mK below Tc (or the definition's limits)
+        double pMax = double.IsNaN(d.SaturationHelperPmax) ? 0.9999 * d.Pc : d.SaturationHelperPmax;
+        double tMax = double.IsNaN(d.SaturationHelperTmax) ? d.Tc - 5e-3 : d.SaturationHelperTmax;
+        double[] pressures = Enumerable.Range(0, 30).Select(i => i == 0 ? d.Ptriple : Math.Exp(Math.Log(d.Ptriple) + i * (Math.Log(pMax) - Math.Log(d.Ptriple)) / 29)).ToArray();
+        double[] temperatures = Enumerable.Range(0, 30).Select(i => d.Ttriple + i * (tMax - d.Ttriple) / 29).ToArray();
         double[] tsat = pressures.Select(p => f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(p))!.Kelvins).ToArray();
         double[] psat = temperatures.Select(t => f.GetSatPressure(EngineeringUnits.Temperature.FromKelvins(t))!.Pascal).ToArray();
         double tAbove = f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(1.5 * d.Pc))!.Kelvins;

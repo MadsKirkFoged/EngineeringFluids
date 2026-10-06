@@ -212,6 +212,9 @@ public static class SaturationSolver
         throw new InvalidOperationException("Saturation solver did not converge.");
     }
 
+    // The spacing of the doubles at x
+    private static double Ulp(double x) => Math.BitIncrement(Math.Abs(x)) - Math.Abs(x);
+
     // Equal pressure and equal fugacity are also satisfied trivially by rhoL == rhoV, and just below Tc the damped Newton
     // could slide onto it or onto a nearby spurious root. With the old float ancillaries as the start that happened from
     // 405.24 K to 405.38 K: rhoL/rhoV = 1.0002 where the real dome is 1.378 wide, p 1.2e-4 off - and a bare

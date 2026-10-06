@@ -13,16 +13,17 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
     /// </summary>
     internal static readonly Temperature DensestLiquidTemperature = FindDensestLiquidTemperature();
 
-    /// <summary>Whether the model has a melting line (CoolProp then checks liquid states against it)</summary>
+    /// <summary>Whether the model has a melting line (CoolProp then checks liquid states against it, else against Tmin)</summary>
     internal static readonly bool HasMeltingLine = TModel.MeltingTemperature(TModel.Critical.Pressure).HasValue();
 
     /// <summary>
     /// The highest melting temperature between the triple-point and critical pressures (melting lines are monotonic, so
-    /// it is at one end): any state at or above it is above the melting line, without evaluating it.
+    /// it is at one end): any state at or above it is above the melting line, without evaluating it. For a fluid without
+    /// a melting line, which CoolProp checks against Tmin = the triple point instead, the double just above that.
     /// </summary>
     internal static readonly Temperature MeltingTemperatureMax = HasMeltingLine
         ? Temperature.Max(TModel.MeltingTemperature(TModel.TripleLiquid.Pressure), TModel.MeltingTemperature(TModel.Critical.Pressure))
-        : Temperature.FromKelvin(double.NaN);
+        : Temperature.FromKelvin(Math.BitIncrement(TModel.TripleLiquid.Temperature.Kelvin));
 
     /// <summary>
     /// The rounding noise of the EOS's pressure and ln(phi) in a dense liquid, as fluid constants: noise(p) / (rho R T)
