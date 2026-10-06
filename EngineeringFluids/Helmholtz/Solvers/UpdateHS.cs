@@ -41,8 +41,9 @@ internal static partial class Update
         if (!TryResidual(lo, out double flo))
         {
             // A dilute gas's entropy can be out of the TS flash's density range at the triple point (n-butane at 1 Pa and
-            // 575 K: at 135 K the same s needs less than its 1e-10 mol/m3), while the states above some temperature have
-            // it: then the lower end of the bracket is pulled up to the lowest temperature that has a TS state
+            // 575 K: at 135 K the same s needs less than its 1e-10 mol/m3; isobutane's gas at 0.05 Pa and 450 K: 1e-11
+            // mol/m3), while the states above some temperature have it (higher T needs higher density for the same s):
+            // then the lower end of the bracket is pulled up to the lowest temperature that has a TS state
             if (!TryResidual(hi, out _))
                 throw new InvalidOperationException(
                     $"UpdateHS: no state with s={entropy.JoulePerKilogramKelvin} J/kg/K at the triple-point temperature; the input is outside the supported range.");

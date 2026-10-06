@@ -161,7 +161,7 @@ internal sealed class FluidFile
     public string Name => Str(Root["INFO"]!, "NAME");
 
     // CoolProp's NAME, then the ALIASES not equal to it or to each other ignoring case (of the spellings of one alias, the
-    // first that is not all lower case)
+    // first in mixed case - R600a, not R600A - else the first that is not all lower case)
     public List<string> Names()
     {
         var names = new List<string> { Name };
@@ -170,7 +170,8 @@ internal sealed class FluidFile
         {
             if (names.Any(n => n.ToUpperInvariant() == group.Key))
                 continue;
-            names.Add(group.FirstOrDefault(x => x != x.ToLowerInvariant()) ?? group.First());
+            names.Add(group.FirstOrDefault(x => x != x.ToLowerInvariant() && x != x.ToUpperInvariant())
+                ?? group.FirstOrDefault(x => x != x.ToLowerInvariant()) ?? group.First());
         }
         return names;
     }

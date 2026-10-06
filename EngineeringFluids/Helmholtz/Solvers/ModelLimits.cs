@@ -13,6 +13,14 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
     /// </summary>
     internal static readonly Temperature DensestLiquidTemperature = FindDensestLiquidTemperature();
 
+    /// <summary>
+    /// Where the saturation dome ends: the critical temperature - or, for an EOS whose own critical point lies below the one
+    /// the model states (isobutane: its isotherms have no loop from 407.81 K up, CoolProp's Tc is 407.817 K), the EOS's,
+    /// where the ancillary tables close (their T(p) at the top of their pressure range). In between there is no
+    /// saturation state.
+    /// </summary>
+    internal static readonly Temperature SaturationTemperatureMax = FindSaturationTemperatureMax();
+
     /// <summary>Whether the model has a melting line (CoolProp then checks liquid states against it, else against Tmin)</summary>
     internal static readonly bool HasMeltingLine = TModel.MeltingTemperature(TModel.Critical.Pressure).HasValue();
 
@@ -26,12 +34,14 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
         : Temperature.FromKelvin(Math.BitIncrement(TModel.TripleLiquid.Temperature.Kelvin));
 
     /// <summary>
-    /// The rounding noise of the EOS's pressure in a dense liquid, as a fluid constant: noise(p) / (rho R T). Near the
-    /// triple point the compressibility Z = p / (rho R T) of a saturated liquid is tiny (water: 5e-6, propane: 1.5e-11),
-    /// the remainder of the sum 1 + delta alphaR_delta of large terms that nearly cancel, so the liquid's pressure
-    /// carries their rounding. The saturation solver cannot converge below it, so its pressure tolerance never goes
-    /// below it. Measured once, at the triple-point liquid, as the scatter of p about a straight line over densities
-    /// 1e-13 apart.
+    /// The rounding noise of the EOS's pressure in a dense liquid, as a fluid constant: noise(p) / (rho R T), the
+    /// absolute noise of Z = 1 + delta alphaR_delta - a sum of large terms that nearly cancel. Near the triple point the
+    /// saturated liquid's Z is tiny (water: 5e-6, isobutane: 1.9e-9, propane: 1.5e-11), so this shows up 1/Z times
+    /// larger in its pressure (and in ln(phi), which is why the saturation solver solves for equal Gibbs energies, in
+    /// which Z only adds). The saturation solver's and the density solves' tolerances never go below it. Measured once,
+    /// at the triple-point liquid, as the scatter of p about a straight line over densities 1e-13 apart - which includes
+    /// the pressure step of one ulp of the density. (The scatter of ln(phi) itself is no measure: over that span
+    /// isobutane's Z_L changes by a third, and ln(Z_L) is not straight.)
     /// </summary>
     internal static readonly double LiquidPressureNoise;
 
@@ -75,6 +85,14 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
         for (int i = 0; i < n; i++)
             worst = Math.Max(worst, Math.Abs(y[i] - (my + slope * (i - mx))));
         return worst;
+    }
+
+    // The tables of every fluid close at a critical point; only one measurably below the stated Tc is the EOS's own
+    private static Temperature FindSaturationTemperatureMax()
+    {
+        Temperature tc = TModel.Critical.Temperature;
+        Temperature end = TModel.SaturationTemperature(Pressure.FromPascal(double.MaxValue));
+        return end < tc - Temperature.FromKelvin(1e-6) ? end : tc;
     }
 
     private static Temperature FindDensestLiquidTemperature()

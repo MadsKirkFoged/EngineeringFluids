@@ -72,8 +72,8 @@ public sealed class NPropaneParityTests : FluidParityTests<NPropaneParityTests>,
 
         // GetSatPressure from 160 K (CoolProp's QT pressure resolved to 6e-10); GetSatTemperature (CoolProp's PQ flash,
         // resolved to 1e-11 there) from 1 mPa (90 K) - below, CoolProp's PQ flash converges only to ~1e-7 in T
-        SaturationHelperTmin = 160,
-        SaturationHelperPmin = 1e-3,
+        SaturationCheckTmin = 160,
+        SaturationCheckPmin = 1e-3,
 
         ExtraStates = RefrigerationStates().Concat(CycleStates()).ToArray(),
     };

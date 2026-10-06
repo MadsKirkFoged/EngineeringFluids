@@ -76,8 +76,9 @@ internal static class Emitter
         $"densities) from the triple point ({R(f.Ttriple)} K) to {BelowTc(f, d.ThetaReached)} below Tc ({d.Count} points: 5 mK " +
         $"steps, then 2048 per octave of theta; every second one fitted, all checked), and closed at the EOS critical point " +
         $"(Tc = {R(f.Tc)} K, rhoc = {R(f.RhoC)} mol/m3, p = {d.PcEos.ToString("F2", CultureInfo.InvariantCulture)} Pa)" +
-        (f.Tc == f.ModelTc ? "." : $" - the EOS's own, {OwnCritical(f)}. Above the model's Tc, where neither the flashes nor " +
-            $"SolveAtT read them, p and the densities are fitted to {E(Targets.BeyondModelTc)} only.");
+        (f.Tc == f.ModelTc ? "." : $" - the EOS's own, {OwnCritical(f)}." + (f.Tc > f.ModelTc
+            ? $" Above the model's Tc, where neither the flashes nor SolveAtT read them, p and the densities are fitted to {E(Targets.BeyondModelTc)} only."
+            : " The dome ends there, and between the two the tables return the critical values."));
 
     // Where the tables close at the EOS's own critical point rather than the model's tabulated one: how far apart they are
     private static string OwnCritical(FluidInfo f) =>

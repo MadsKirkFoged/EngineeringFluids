@@ -36,6 +36,12 @@ public static class SaturationSolver
         if (!double.IsFinite(T.Kelvin) || T < Ttriple || T >= Tc)
             throw new ArgumentOutOfRangeException(nameof(T), "T must be between triple and critical for saturation.");
 
+        // Where the EOS's own critical point lies below the one the model states (isobutane: 407.81 K, CoolProp's Tc 407.817 K),
+        // its isotherms in between have no loop and so no saturation state
+        if (T >= ModelLimits<TModel>.SaturationTemperatureMax)
+            throw new InvalidOperationException(
+                $"No saturation state at T={T.Kelvin} K: the EOS's dome ends at {ModelLimits<TModel>.SaturationTemperatureMax.Kelvin} K, below the stated critical temperature {Tc.Kelvin} K.");
+
         Molarity rhoRed = local.Critical.MolarDensity;
         Molarity rhoReducing = TModel.ReducingMolarDensity;
 
@@ -244,9 +250,9 @@ public static class SaturationSolver
             throw new ArgumentOutOfRangeException(nameof(p), "p must be between the triple-point and critical pressures for saturation.");
 
         Temperature Ttriple = local.TripleLiquid.Temperature;
-        Temperature Tc = local.Critical.Temperature;
         Temperature lowest = Ttriple;
-        Temperature highest = Tc - Temperature.FromKelvin(1e-9);
+        // (below the stated Tc where the EOS's own dome ends lower, see ModelLimits.SaturationTemperatureMax)
+        Temperature highest = ModelLimits<TModel>.SaturationTemperatureMax - Temperature.FromKelvin(1e-9);
         MolarMass M = local.MolarMass;
 
         Temperature T = TModel.SaturationTemperature(p).Clamp(lowest, highest);

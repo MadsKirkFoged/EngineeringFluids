@@ -29,7 +29,6 @@ internal static partial class Update
 
         Pressure Pc = local.Critical.Pressure;
         Pressure Ptriple = local.TripleLiquid.Pressure;
-        Temperature Tc = local.Critical.Temperature;
         Temperature Ttriple = local.TripleLiquid.Temperature;
         Molarity rhoc = local.Critical.MolarDensity;
         Molarity rho = density / local.MolarMass;
@@ -55,8 +54,10 @@ internal static partial class Update
         }
         else if (pressure >= Ptriple)
         {
-            // At or above Pc - or so close below it that SolveAtP cannot resolve the dome: search above the dome
-            lo = rho > rhoc ? LiquidDomeTemperature(local, rho) : Tc;
+            // At or above Pc - or so close below it that SolveAtP cannot resolve the dome: search above the dome (whose
+            // top is the EOS's own critical temperature, below the stated Tc for isobutane: there its isotherms between
+            // the two exceed Pc at densities below rhoc)
+            lo = rho > rhoc ? LiquidDomeTemperature(local, rho) : ModelLimits<TModel>.SaturationTemperatureMax;
             hi = ExactFlashTmax<TModel>();
         }
         else if (pressure < Ptriple && rho <= local.TripleVapor.MolarDensity)

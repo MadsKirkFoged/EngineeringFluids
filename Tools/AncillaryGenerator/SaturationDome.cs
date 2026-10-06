@@ -346,13 +346,20 @@ internal static class DomeTracer<TModel> where TModel : struct, IHelmholtzModel<
     // Beyond this the model's tabulated critical temperature is not the EOS's own, rounded: there the dome is still open
     // (or already closed), and sqrt(theta) toward a closing point that is not the dome's does not fit. Below it the
     // difference is invisible to the tables (the dome's own density scatter in the last microkelvin is ~1e-5): CO2's,
-    // ammonia's and water's critical points are their EOS's to 3e-9, 2.7e-8 and 2e-11 K; R134a's is 1.97 mK below it.
+    // ammonia's, water's and n-butane's critical points are their EOS's to 3e-9, 2.7e-8, 2e-11 and 1e-11 K. R134a's EOS
+    // critical point is 1.97 mK above the model's, propane's 9 microK above it (its dome is still 2.3e-3 wide at the
+    // model's Tc), isobutane's 7 mK below it.
     private const double CriticalTolerance = 1e-6; // K
 
     /// <summary>
     /// The fluid with the dome's closing point moved to the EOS's own critical point, if the model's tabulated one is not
-    /// it (beyond <see cref="CriticalTolerance"/>) - CoolProp's R134a: Tc = 374.21 K, rhoc = 5017.053 mol/m3 are not
-    /// Tillner-Roth's critical point, 1.97 mK higher, and its dome is still 0.7% wide at 374.21 K. Otherwise unchanged.
+    /// it (beyond <see cref="CriticalTolerance"/>), either way: CoolProp's R134a (Tc = 374.21 K, rhoc = 5017.053 mol/m3)
+    /// is not Tillner-Roth's critical point, 1.97 mK higher, at which the dome is still 0.7% wide; CoolProp's isobutane
+    /// (407.817 K) lies above its EOS's dome, whose isotherms are monotonic from 407.81 K up, the EOS's reducing
+    /// temperature. The dome is traced to, closed at and tabulated up to the EOS's critical point. Above the model's Tc
+    /// (R134a) nothing reads the tables; below it (isobutane) there is no saturation state between the two, and the tables
+    /// return the critical values there. Where the EOS's critical point is its reducing state to the resolution of the
+    /// search (isobutane's, 7e-12 K and 2e-8 in rho), it is taken as exactly that. Otherwise unchanged.
     /// </summary>
     public static FluidInfo OnEosCriticalPoint(FluidInfo f, TextWriter log)
     {
@@ -363,6 +370,10 @@ internal static class DomeTracer<TModel> where TModel : struct, IHelmholtzModel<
         }
         if (Math.Abs(tc - f.Tc) <= CriticalTolerance)
             return f;
+        // An EOS is normally reduced by its own critical point: within the search's convergence of the reducing state (1e-10
+        // in T, 1e-7 in delta) it is that
+        if (Math.Abs(tc - f.ReducingT) < 1e-10 * f.ReducingT && Math.Abs(rhoc / f.ReducingRho - 1) < 1e-7)
+            (tc, rhoc) = (f.ReducingT, f.ReducingRho);
         log.WriteLine(FormattableString.Invariant(
             $"  the EOS's own critical point is T = {tc:R} K ({(tc - f.Tc) * 1e3:+0.000;-0.000} mK from the model's {f.Tc:R} K), rhoc = {rhoc:R} mol/m3 ({rhoc / f.RhoC - 1:+0.0E+0;-0.0E+0} from the model's): the dome is traced to it and the tables close there"));
         return f with { Tc = tc, RhoC = rhoc };

@@ -8,9 +8,10 @@ namespace AncillaryGenerator;
 /// </summary>
 internal sealed record FluidInfo(
     string Prefix,
-    double Tc,          // K, the critical temperature the dome closes at (the model's Critical point, or the EOS's own: ModelTc)
+    double Tc,          // K, the critical temperature the dome closes at (the model's Critical point, or the EOS's own where that
+                        // is elsewhere - see DomeTracer.OnEosCriticalPoint; ModelTc is then the model's)
     double Ttriple,     // K, where the tables start
-    double RhoC,        // mol/m3, critical density
+    double RhoC,        // mol/m3, critical density (the model's, or the EOS's with Tc)
     double ReducingT,   // K, tau = ReducingT / T
     double ReducingRho, // mol/m3, delta = rho / ReducingRho
     double R,           // J/(mol K)

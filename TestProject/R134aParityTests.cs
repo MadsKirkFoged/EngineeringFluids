@@ -72,8 +72,8 @@ public sealed class R134aParityTests : FluidParityTests<R134aParityTests>, IFlui
         // From just above the triple point to 3.8 MPa and 371.5 K: below CoolProp's critical-region splines
         SaturationPressures = Enumerable.Range(0, 20).Select(i => Math.Exp(Math.Log(400) + i * (Math.Log(3.8e6) - Math.Log(400)) / 19)).ToArray(),
         SaturationTemperatures = [Ttriple, 175, 190, 210, 233.15, 253.15, 273.15, 293.15, 313.15, 333.15, 343.15, 353.15, 363.15, 370, 371, 371.5],
-        SaturationHelperTmax = 371.5,
-        SaturationHelperPmax = 3.8e6,
+        SaturationCheckTmax = 371.5,
+        SaturationCheckPmax = 3.8e6,
 
         ExtraStates = RefrigerationStates().Concat(SuperheatedStates()).Concat(SubcooledStates()).ToArray(),
 

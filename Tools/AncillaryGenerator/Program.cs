@@ -18,6 +18,7 @@ IFluid[] fluids =
     new Fluid<NButaneModel>(),
     new Fluid<R134aModel>(),
     new Fluid<NPropaneModel>(),
+    new Fluid<IsoButaneModel>(),
 ];
 
 const string Usage = "[--target-p 1e-10] [--target-rho 1e-10] [--target-t 1e-8] [--verbose]";
