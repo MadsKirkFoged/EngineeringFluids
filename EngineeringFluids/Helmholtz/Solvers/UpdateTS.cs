@@ -33,7 +33,7 @@ internal static partial class Flash
     private static void SetTS<TModel>(HelmholtzFluid<TModel> local, Temperature T, SpecificEntropy entropy) where TModel : struct, IHelmholtzModel<TModel>
     {
         MolarMass M = local.MolarMass;
-        Molarity rhoc = local.Critical.MolarDensity;
+        Molarity rhoc = TModel.ReducingMolarDensity; // the scale of the density bracket below
         double sTarget = entropy.JoulePerKilogramKelvin;
 
         // Densities searched: from far below any gas to well above the densest liquid on the EOS's range

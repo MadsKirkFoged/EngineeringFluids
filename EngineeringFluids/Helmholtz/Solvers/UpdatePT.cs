@@ -164,15 +164,15 @@ internal static partial class Flash
             {
                 Molarity rhoL = TModel.BubbleDensity(Temperature.Max(T, a.TripleLiquid.Temperature));
                 if (rhoL.HasValue() && rhoL.IsAboveZero())
-                    return Molarity.Max(Molarity.FromMolesPerCubicMeter(1e-12), Molarity.Min(rhoL, 20.0 * a.Critical.MolarDensity));
+                    return Molarity.Max(Molarity.FromMolesPerCubicMeter(1e-12), Molarity.Min(rhoL, 20.0 * TModel.ReducingMolarDensity));
             }
 
             // Fallback: dense guess
-            return Molarity.Max(1.5 * a.Critical.MolarDensity, 50.0 * rhoIdeal);
+            return Molarity.Max(1.5 * TModel.ReducingMolarDensity, 50.0 * rhoIdeal);
         }
 
         // Supercritical fallback
-        return Molarity.Max(rhoIdeal, 0.5 * a.Critical.MolarDensity);
+        return Molarity.Max(rhoIdeal, 0.5 * TModel.ReducingMolarDensity);
     }
 
     // Keeps the ancillary lookups away from the critical point. They are fitted from the triple point up, so the
@@ -186,7 +186,9 @@ internal static partial class Flash
     /// </summary>
     private static Molarity SolveRhoMolar_TP<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure pTarget, Phases phase, Molarity rhoGuess, Molarity? rhoDewAncillary = null, bool warmStart = false) where TModel : struct, IHelmholtzModel<TModel>
     {
-        Molarity rhoRed = a.Critical.MolarDensity;
+        // The density scale of the bounds, guesses and candidates below: the EOS's reducing density (a fixed parameter of the
+        // EOS), not the critical density CoolProp reports, which it now locates numerically and may move with a version
+        Molarity rhoRed = TModel.ReducingMolarDensity;
 
         // Global bounds
         Molarity rhoMin = Molarity.FromMolesPerCubicMeter(1e-12);
@@ -208,7 +210,7 @@ internal static partial class Flash
             if (T >= Tc)
                 gasBound = rhoMax;
             else if (T >= Tc - TemperatureMargin)
-                gasBound = rhoRed;
+                gasBound = a.Critical.MolarDensity;
 
             if (T >= Ttriple && T < Tc - TemperatureMargin)
             {

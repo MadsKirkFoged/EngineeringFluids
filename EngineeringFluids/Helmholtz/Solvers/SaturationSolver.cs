@@ -42,7 +42,7 @@ public static partial class SaturationSolver
             throw new InvalidOperationException(
                 $"No saturation state at T={T.Kelvin} K: the EOS's dome ends at {ModelLimits<TModel>.SaturationTemperatureMax.Kelvin} K, below the stated critical temperature {Tc.Kelvin} K.");
 
-        Molarity rhoRed = local.Critical.MolarDensity;
+        Molarity rhoRed = TModel.ReducingMolarDensity; // the scale of the density ceiling below
         Molarity rhoReducing = TModel.ReducingMolarDensity;
 
         Molarity rhoL = TModel.BubbleDensity(T);
