@@ -29,6 +29,9 @@ public class NPropaneEosTests
     private const double RhoCrit = 5000.000000000001; // mol/m3
     private const double MolarMass = 0.04409562;     // kg/mol
     private const double PcEos = 4251164.634112137;  // Pa, the EOS's own pressure at (Tc, rhoc)
+    // The EOS's own critical point, 9 microK above the tabulated one, where the ancillary tables close (Tools/AncillaryGenerator
+    // finds it as dp/drho = d2p/drho2 = 0), and the EOS's pressure there
+    private const double TcEos = 369.8900089509654, RhoCritEos = 5000.000604489861, PcAtTcEos = 4251165.328013196;
     private const string Fluid = "n-Propane";
 
     private static string At(double T, double rho) => string.Create(CultureInfo.InvariantCulture, $"T={T:G9} K, rho={rho:G9} kg/m3");
@@ -179,8 +182,13 @@ public class NPropaneEosTests
         c.UpdateXTExact(0, Temperature.FromKelvin(273.15));
         Assert.AreEqual(200e3, c.Enthalpy.JoulePerKilogram, 1e-2);
         Assert.AreEqual(1e3, c.Entropy.JoulePerKilogramKelvin, 1e-4);
-        Assert.AreEqual(CoolPropFunctions.PropsSI("Hmass", "T", 273.15, "Q", 0, Fluid), c.Enthalpy.JoulePerKilogram, 1e-9);
-        Assert.AreEqual(CoolPropFunctions.PropsSI("Smass", "T", 273.15, "Q", 0, Fluid), c.Entropy.JoulePerKilogramKelvin, 1e-11);
+        // (to SolveAtT's convergence: its Gibbs residual of up to 1e-10 leaves ln(rhoL) free by 1e-10 / (rho dp/drho / rho R T)
+        // = 1e-11 here, which moves h by 1.5e-6 J/kg and s by 1.4e-8 J/kg/K (measured dh/dln rho = 1.4e5 J/kg, ds/dln rho =
+        // -1.3e3 J/kg/K). Two converged solves from different starts - the ancillary tables before and after they were
+        // regenerated at the EOS's critical point - gave h 5e-9 J/kg and s 4.6e-10 J/kg/K apart; 1e-9 and 1e-11 had held by
+        // luck.)
+        Assert.AreEqual(CoolPropFunctions.PropsSI("Hmass", "T", 273.15, "Q", 0, Fluid), c.Enthalpy.JoulePerKilogram, 1.5e-6);
+        Assert.AreEqual(CoolPropFunctions.PropsSI("Smass", "T", 273.15, "Q", 0, Fluid), c.Entropy.JoulePerKilogramKelvin, 1.5e-8);
     }
 
     // ------------------------------------------------------------------
@@ -351,7 +359,7 @@ public class NPropaneEosTests
     // Down to 1 microK below Tc the dome closes monotonically and stays on the tables (fitted to the dome the generator
     // traced to 2^-34 below Tc). Lemmon's EOS - with no non-analytic terms - has its own critical point 9 microK above the
     // tabulated one (and 1.2e-7 above rhoc), so at the tabulated Tc its dome is still 2.3e-3 wide: SolveAtT follows it
-    // there, the tables close it at (Tc, rhoc).
+    // there, and so do the tables, which close at the EOS's critical point.
     [TestMethod]
     public void SolveAtT_ConvergesCloseToTc()
     {
@@ -434,14 +442,18 @@ public class NPropaneEosTests
                 Assert.IsTrue(worst[band, k] < tolerance[band, k], $"{names[k]}: {worst[band, k]:E2} at {worstAt[band, k]:R} K\n{summary}");
         }
 
-        // Clamped outside [Ttriple, Tc], NaN through; at Tc the tables close at the EOS critical point
+        // Clamped outside [Ttriple, TcEos], NaN through; the tables close at the EOS's critical point (TcEos, RhoCritEos), at
+        // the tabulated Tc the dome is still open (as SolveAtT has it)
         Assert.AreEqual(NPropaneModel.SaturationPressure(Temperature.FromKelvin(Ttriple)).Pascal, NPropaneModel.SaturationPressure(Temperature.FromKelvin(80)).Pascal);
-        Assert.AreEqual(PcEos, NPropaneModel.SaturationPressure(Temperature.FromKelvin(400)).Pascal, 1e-3);
-        Assert.AreEqual(Tc, NPropaneModel.SaturationTemperature(Pressure.FromPascal(1e7)).Kelvin);
+        Assert.AreEqual(PcAtTcEos, NPropaneModel.SaturationPressure(Temperature.FromKelvin(400)).Pascal, 1e-3);
+        Assert.AreEqual(TcEos, NPropaneModel.SaturationTemperature(Pressure.FromPascal(1e7)).Kelvin);
         Assert.AreEqual(Ttriple, NPropaneModel.SaturationTemperature(Pressure.FromPascal(1e-5)).Kelvin, 1e-9);
         Assert.IsTrue(double.IsNaN(NPropaneModel.SaturationTemperature(Pressure.FromPascal(double.NaN)).Kelvin));
-        Assert.AreEqual(RhoCrit, NPropaneModel.DewDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-9 * RhoCrit);
-        Assert.AreEqual(RhoCrit, NPropaneModel.BubbleDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-9 * RhoCrit);
+        Assert.AreEqual(RhoCritEos, NPropaneModel.DewDensity(Temperature.FromKelvin(TcEos)).MolesPerCubicMeter, 1e-9 * RhoCritEos);
+        Assert.AreEqual(RhoCritEos, NPropaneModel.BubbleDensity(Temperature.FromKelvin(TcEos)).MolesPerCubicMeter, 1e-9 * RhoCritEos);
+        SaturationSolver.SatResult atTc = propane.SolveAtT(Temperature.FromKelvin(Tc - 1e-8));
+        Assert.AreEqual(atTc.RhomolarL.MolesPerCubicMeter, NPropaneModel.BubbleDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-5 * RhoCrit);
+        Assert.AreEqual(atTc.RhomolarV.MolesPerCubicMeter, NPropaneModel.DewDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-5 * RhoCrit);
     }
 
     // The fast two-phase flashes (ancillary tables) against the exact ones (SolveAtT/SolveAtP), from the triple point to

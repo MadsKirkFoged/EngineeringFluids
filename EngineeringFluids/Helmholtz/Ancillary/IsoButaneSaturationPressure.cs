@@ -16,9 +16,8 @@ namespace EngineeringFluids.Helmholtz.Ancillary;
 /// table by hand. Reference: the EOS's own saturation dome, followed by continuation (2x2 Newton on equal p and g in
 /// log densities) from the triple point (113.73 K) to 2.69 microK below Tc (101877 points: 5 mK steps, then 2048 per
 /// octave of theta; every second one fitted, all checked), and closed at the EOS critical point (Tc = 407.81 K, rhoc =
-/// 3879.756788283995 mol/m3, p = 3629000.02 Pa). That is the EOS's own critical point, 7 mK below the critical
-/// temperature the model states (407.817 K, CoolProp's): the dome ends there, and between the two the tables return the
-/// critical values.
+/// 3879.756788283995 mol/m3, p = 3629000.02 Pa) - the EOS's own, 7 mK below the model's tabulated Tc = 407.817 K, which
+/// the dome does not reach. The dome ends there, and between the two the tables return the critical values.
 /// </summary>
 public static class IsoButaneSaturationPressure
 {
