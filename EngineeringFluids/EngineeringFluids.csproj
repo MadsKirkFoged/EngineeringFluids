@@ -12,8 +12,8 @@
     <PackageId>EngineeringFluids</PackageId>
     <Version>0.1.$(BuildNumber)</Version>
     <Authors>Mads Kirk Foged</Authors>
-    <Description>Fast, unit-typed thermodynamic and transport properties for engineering fluids (Ammonia/R717, Water/R718, CO2/R744), matching CoolProp. Built on EngineeringUnits.Fast.</Description>
-    <PackageTags>thermodynamics;fluids;refrigerants;ammonia;R717;water;R718;IAPWS-95;steam;CO2;R744;carbondioxide;transcritical;coolprop;engineering;units</PackageTags>
+    <Description>Fast, unit-typed thermodynamic and transport properties for engineering fluids (Ammonia/R717, Water/R718, CO2/R744, R134a, propane/R290, n-butane/R600, isobutane/R600a, and propylene and ethylene glycol brines), matching CoolProp. Built on EngineeringUnits.Fast.</Description>
+    <PackageTags>thermodynamics;fluids;refrigerants;ammonia;R717;water;R718;IAPWS-95;steam;CO2;R744;carbondioxide;transcritical;R134a;HFC;propane;R290;butane;n-butane;R600;isobutane;R600a;hydrocarbons;brine;glycol;propylene-glycol;ethylene-glycol;MPG;MEG;coolprop;engineering;units</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/MadsKirkFoged/EngineeringFluids</PackageProjectUrl>
     <RepositoryUrl>https://github.com/MadsKirkFoged/EngineeringFluids</RepositoryUrl>

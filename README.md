@@ -12,6 +12,13 @@ Results match [CoolProp](http://www.coolprop.org/) / [SharpFluids](https://githu
 | Ammonia (R717) | `Ammonia` | Gao et al. (2020) | Fenghour viscosity, Tufeu conductivity |
 | Water (R718) | `Water` | IAPWS-95 (Wagner and Pruss 2002) | IAPWS 2008 viscosity, IAPWS 2011 conductivity |
 | Carbon dioxide (R744) | `CarbonDioxide` | Span and Wagner (1996) | Fenghour viscosity, Scalabrin conductivity |
+| R134a | `R134a` | Tillner-Roth and Baehr (1994) | Huber viscosity, McLinden conductivity |
+| Propane (R290) | `NPropane` | Lemmon et al. (2009) | Vogel viscosity, Marsh conductivity |
+| n-Butane (R600) | `NButane` | Buecker and Wagner (2006) | Vogel viscosity, Perkins conductivity |
+| Isobutane (R600a) | `IsoButane` | Buecker and Wagner (2006) | Vogel viscosity, Perkins conductivity |
+
+Brines: propylene glycol and ethylene glycol in water (`PropyleneGlycolAqueous`, `EthyleneGlycolAqueous`; see
+[Brines](#brines)).
 
 ## Install
 
@@ -51,7 +58,7 @@ Console.WriteLine(water.Conductivity.WattPerMeterKelvin);
 When the fluid is only known at runtime, create it by name (CoolProp's name or a common alias, any case):
 
 ```csharp
-IEngineeringFluid fluid = EngineeringFluid.Create("R718");   // or "Water", "H2O", "Ammonia", "R717", "NH3", "CarbonDioxide", "CO2", "R744"
+IEngineeringFluid fluid = EngineeringFluid.Create("R718");   // or "Water", "H2O", "Ammonia", "NH3", "CO2", "R134a", "Propane", "R290", "R600", "R600a", ...
 fluid.UpdatePH(Pressure.FromBar(3), Enthalpy.FromKilojoulePerKilogram(63));
 ```
 
@@ -77,7 +84,8 @@ The plain methods read the saturation dome from fast ancillary fits. The `Exact`
 equilibrium against the equation of state instead: a bit slower, but they agree with CoolProp to about 1e-10 and
 work all the way up to the critical point. Use `Exact` when you need CoolProp-identical results.
 
-Like CoolProp, `UpdatePT` rejects liquid states below a fluid's melting line (water's ice, CO2's dry ice), and water's `UpdateDP` returns the state above
+Like CoolProp, `UpdatePT` rejects liquid states below a fluid's melting line (water's ice, CO2's dry ice) - or, for a
+fluid CoolProp has no melting line for (ammonia, R134a), below its triple-point temperature - and water's `UpdateDP` returns the state above
 the density maximum (about 4 C) where a liquid density occurs at two temperatures.
 
 ## Properties
@@ -151,6 +159,21 @@ dotnet run Tools/FluidCodegen.cs -- <json dir> . n-Butane:NButane
 equation of state's own dome, and the second `FluidCodegen` run wires them in. The tests are a `FluidParityTests`
 definition against SharpFluids (see `CarbonDioxideParityTests`) and the fluid's line in `GenericEosTests`, which checks
 the generic terms against CoolProp before the fluid is even generated.
+
+Check the generator's report before wiring the tables in. Two things it handles on its own:
+
+- Where CoolProp's tabulated critical point is not the equation of state's own (R134a's is 1.97 mK below it, propane's
+  9 microkelvin; isobutane's 7 mK above the end of its dome), the dome is traced to and the tables close at the EOS's
+  critical point. The library still uses CoolProp's Tc, as CoolProp does; where the dome ends below it (isobutane)
+  there is no saturation state in between, and `GetSatPressure` returns the critical pressure there.
+- Near the triple point of a light hydrocarbon the saturated liquid's compressibility is 1e-8 to 1e-11, so its
+  pressure carries the rounding of the EOS. The saturation solver solves for equal Gibbs energy and takes the
+  saturation pressure from the vapour, and its tolerances never go below the liquid's rounding noise.
+
+CoolProp itself is not a usable reference everywhere: near the triple point its saturation pressure is the liquid's
+(noisy), and close to Tc several fluids read critical-region splines instead of solving the dome. A
+`FluidParityDefinition` narrows the comparison with `SaturationCheckTmin/Tmax/Pmin/Pmax` and `SaturationPressureNoise`,
+and excludes states with `Excluded`; each such limit is pinned by a `KnownSharpFluidsBehaviour_*` test of the fluid.
 
 ## License
 

@@ -359,6 +359,37 @@ public class SharpFluidsParityTests
         Assert.IsTrue(a.SoundSpeed.MeterPerSecond > 1000);
     }
 
+    // CoolProp's Ammonia has no melting line, so its PT flash checks liquid against Tmin - the triple point, 195.495 K,
+    // with 1 mK tolerance - between the triple-point and critical pressures, and below the triple-point pressure accepts
+    // only vapor above the triple point; above Pc it checks nothing. Ammonia does the same (the generic rule R134a
+    // brought in; before, it returned states down to 190 K). A phase hint skips the check, as before.
+    [TestMethod]
+    public void UpdatePT_BelowTheTriplePoint_IsRejectedLikeCoolProp()
+    {
+        foreach (var (p, t, rejected) in new[]
+        {
+            (5000.0, 190.0, true), (5000.0, 195.0, true), (5000.0, 195.6, false), (6000.0, 195.495, true), (1e5, 190.0, true),
+            (1e5, 195.0, true), (1e5, 195.494, false), (1e6, 190.0, true), (1.2e7, 190.0, false),
+        })
+        {
+            var f = new Fluid(FluidList.Ammonia);
+            f.UpdatePT(EngineeringUnits.Pressure.FromPascal(p), EngineeringUnits.Temperature.FromKelvins(t));
+            Assert.AreEqual(rejected, f.FailState, $"SharpFluids at {p} Pa, {t} K");
+
+            var a = new Ammonia();
+            bool threw = false;
+            try { a.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(t)); }
+            catch (InvalidOperationException) { threw = true; }
+            Assert.AreEqual(rejected, threw, $"Ammonia at {p} Pa, {t} K");
+            if (!rejected)
+                Assert.AreEqual(f.Density!.KilogramPerCubicMeter, a.Density.KilogramPerCubicMeter, 1e-9 * a.Density.KilogramPerCubicMeter, $"{p} Pa, {t} K");
+        }
+
+        var hinted = new Ammonia();
+        hinted.UpdatePT(Pressure.FromPascal(1e6), Temperature.FromKelvin(190), Phases.Liquid);
+        Assert.IsTrue(hinted.Density.KilogramPerCubicMeter > 700);
+    }
+
     [TestMethod]
     public void KnownSharpFluidsBehaviour_SurfaceTensionIsStaleAfterLeavingTwoPhase()
     {

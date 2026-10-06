@@ -60,7 +60,7 @@ internal static partial class Update
     }
 
     // CoolProp's limits (its PT phase determination): between the triple-point and the critical pressure the liquid ends
-    // at the melting temperature - for a fluid without a melting line (R134a) at Tmin, the triple point - with 1 mK
+    // at the melting temperature - for a fluid without a melting line (ammonia, R134a) at Tmin, the triple point - with 1 mK
     // tolerance; below the triple-point pressure only vapor above the triple-point temperature exists. Above the critical
     // pressure CoolProp checks nothing.
     // (Between 0.9999 x the triple-point pressure and the melting line's own p0 CoolProp fails to invert the line and
