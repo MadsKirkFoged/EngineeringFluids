@@ -186,7 +186,11 @@ internal static partial class Update
                     double buffer = exact ? DomeEdgeBand * dy : Math.Max(bufferAbs, 1e-6 * Math.Abs(dy));
                     if (yTarget >= yL - buffer && yTarget <= yV + buffer)
                     {
-                        double q = Math.Clamp((yTarget - yL) / dy, 0.0, 1.0);
+                        // Exact: within the band of a saturation line the state is ON it, q exactly 0 or 1, from inside
+                        // too - at low pressure the mixture density is sensitive to q even at noise size (propane's
+                        // saturated liquid at 77 Pa: q = 1e-11 moved it by 2e-6, to a negative compressibility)
+                        double q = (yTarget - yL) / dy;
+                        q = exact && q <= DomeEdgeBand ? 0.0 : exact && q >= 1 - DomeEdgeBand ? 1.0 : Math.Clamp(q, 0.0, 1.0);
                         // the saturated states just evaluated are the ones the two-phase properties read
                         local.SetTwoPhase(dome, q, Phases.Twophase, satL, satV);
                         return;

@@ -353,13 +353,16 @@ public class CarbonDioxideEosTests
             Console.WriteLine($"Tc - {gap:G2} K: p={sat.Psat.Pascal:R} Pa, rhoL={rhoL:R}, rhoV={rhoV:R} mol/m3");
 
             // a real dome, closing monotonically toward rhoc, and on the ancillary tables (fitted to the dome as traced by
-            // continuation; 5%-perturbed restarts re-converge to 1e-8 at 2^-22 = 73 microK below Tc)
+            // continuation; 5%-perturbed restarts re-converge to 1e-8 at 2^-22 = 73 microK below Tc). Closer than 10
+            // microK the dome is resolved only to the scatter of Newton's iterates at the rounding floor - the single
+            // iterate a solve ends on (one standard deviation 4.9e-6 3 microK below Tc, 2.4e-5 1 microK below it,
+            // measured over 4000 iterates) and the table alike (their mean is 5.6e-6 off it 1 microK below Tc)
             Assert.IsTrue(rhoL > RhoCrit && rhoV < RhoCrit, $"at Tc - {gap} K");
             Assert.IsTrue(rhoL < prevL || prevL == 0, $"rhoL not closing at Tc - {gap} K");
             Assert.IsTrue(rhoV > prevV || prevV == double.MaxValue, $"rhoV not closing at Tc - {gap} K");
             double tableL = CarbonDioxideModel.BubbleDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter;
             double tableV = CarbonDioxideModel.DewDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter;
-            double tol = gap >= 1e-4 ? 1e-7 : 5e-6;
+            double tol = gap >= 1e-4 ? 1e-7 : gap >= 1e-5 ? 5e-6 : 5e-5;
             Assert.AreEqual(tableL, rhoL, tol * tableL, $"rhoL vs the table at Tc - {gap} K");
             Assert.AreEqual(tableV, rhoV, tol * tableV, $"rhoV vs the table at Tc - {gap} K");
             prevL = rhoL;

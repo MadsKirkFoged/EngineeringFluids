@@ -25,14 +25,14 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
         : Temperature.FromKelvin(double.NaN);
 
     /// <summary>
-    /// The rounding noise of the EOS's pressure and ln(phi) in a dense liquid, as fluid constants: noise(p) / (rho R T)
-    /// and noise(ln phi) * Z. Near the triple point the compressibility Z = p / (rho R T) of a saturated liquid is tiny
-    /// (water: 5e-6), so the rounding of the sum 1 + delta alphaR_delta - large terms that nearly cancel - shows up 1/Z
-    /// times larger in ln(phi): for water 4.5e-8 at its triple point, against 1.1e-10 for ammonia. The saturation
-    /// solver cannot converge below these, so its tolerances never go below them. Measured once, at the triple-point
-    /// liquid, as the scatter of p and ln(phi) about a straight line over densities 1e-13 apart.
+    /// The rounding noise of the EOS's pressure in a dense liquid, as a fluid constant: noise(p) / (rho R T). Near the
+    /// triple point the compressibility Z = p / (rho R T) of a saturated liquid is tiny (water: 5e-6, propane: 1.5e-11),
+    /// the remainder of the sum 1 + delta alphaR_delta of large terms that nearly cancel, so the liquid's pressure
+    /// carries their rounding. The saturation solver cannot converge below it, so its pressure tolerance never goes
+    /// below it. Measured once, at the triple-point liquid, as the scatter of p about a straight line over densities
+    /// 1e-13 apart.
     /// </summary>
-    internal static readonly double LiquidPressureNoise, LiquidLnPhiNoise;
+    internal static readonly double LiquidPressureNoise;
 
     static ModelLimits()
     {
@@ -43,23 +43,17 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
         TModel isotherm = TModel.AtTau(tau, Math.Log(tau));
 
         const int N = 64;
-        Span<double> p = stackalloc double[N], lnPhi = stackalloc double[N];
-        double z0 = 1;
+        Span<double> p = stackalloc double[N];
         for (int i = 0; i < N; i++)
         {
             double delta = rhoL * (1 + (i - N / 2) * 1e-13) / rhoRed;
-            isotherm.ResidualDelta(delta, out double ar, out double a1, out _);
-            double z = 1 + delta * a1;
-            p[i] = delta * z; // p / (rhoRed R T)
-            lnPhi[i] = ar + delta * a1 - Math.Log(z);
-            if (i == N / 2)
-                z0 = z;
+            isotherm.ResidualDelta(delta, out _, out double a1, out _);
+            p[i] = delta * (1 + delta * a1); // p / (rhoRed R T)
         }
 
         LiquidPressureNoise = ScatterAboutLine(p) / (rhoL / rhoRed);
-        LiquidLnPhiNoise = ScatterAboutLine(lnPhi) * Math.Abs(z0);
-        if (!double.IsFinite(LiquidPressureNoise) || !double.IsFinite(LiquidLnPhiNoise))
-            LiquidPressureNoise = LiquidLnPhiNoise = 0;
+        if (!double.IsFinite(LiquidPressureNoise))
+            LiquidPressureNoise = 0;
     }
 
     // The largest deviation of y[i] from its least-squares line in i

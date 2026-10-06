@@ -172,6 +172,12 @@ internal static partial class Update
         return Molarity.Max(rhoIdeal, 0.5 * a.Critical.MolarDensity);
     }
 
+    // The relative pressure residual four ulps of the density move, 4 (rho dp/drho / p) 2^-52: no representable density
+    // may be closer to the target, so the density solves never ask for less. It exceeds the 1e-8 tolerance only where
+    // rho dp/drho > 1.1e7 p - a cold liquid at a pressure far below its bulk modulus: propane at 90 K and 1 Pa (Z = 1e-8)
+    // moves p by 5e-7 per ulp; water's liquid at its triple point stays at 3.6e6 p.
+    private static double DensityUlpResidual(double stiffness) => 4.0 / (1L << 52) * Math.Abs(stiffness);
+
     // Keeps the ancillary lookups away from the critical point. They are fitted from the triple point up, so the
     // triple point itself is included: SharpFluids clamps to exactly LimitTemperatureMin = Ttriple, and without a
     // bubble-density guess the liquid solve there used to fail to bracket at every pressure.
@@ -350,7 +356,7 @@ internal static partial class Update
             // density uncertain by 1e-8 p / (rho dp/drho) - 1e-4 a few mK from Tc, enough to make h(T) along an isobar noisy.
             // There the tolerance shrinks with the slope, keeping the density to ~1e-8; elsewhere it is unchanged.
             double stiffness = (double)(dpdrho * rho / pTarget);
-            double tolHere = stiffness < 0.1 ? tol * Math.Max(10 * stiffness, 1e-5) : tol;
+            double tolHere = Math.Max(stiffness < 0.1 ? tol * Math.Max(10 * stiffness, 1e-5) : tol, DensityUlpResidual(stiffness));
 
             if (Math.Abs(f) < tolHere)
             {
@@ -410,7 +416,7 @@ internal static partial class Update
 
             // The same slope-scaled tolerance as the Newton steps (near the critical point a 1e-8 pressure residual is not
             // a converged density)
-            if (Math.Abs(fMid) < (stiffMid < 0.1 ? tol * Math.Max(10 * stiffMid, 1e-5) : tol))
+            if (Math.Abs(fMid) < Math.Max(stiffMid < 0.1 ? tol * Math.Max(10 * stiffMid, 1e-5) : tol, DensityUlpResidual(stiffMid)))
             {
                 SetState(a, T, mid);
                 return mid;
