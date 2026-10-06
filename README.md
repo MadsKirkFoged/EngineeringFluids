@@ -166,8 +166,8 @@ Check the generator's report before wiring the tables in. Two things it handles 
   9 microkelvin; isobutane's 7 mK above the end of its dome), the dome is traced to and the tables close at the EOS's
   critical point. The library still uses CoolProp's Tc, as CoolProp does; where the dome ends below it (isobutane)
   there is no saturation state in between, and `GetSatPressure` returns the critical pressure there.
-- Near the triple point of a light hydrocarbon the saturated liquid's compressibility is 1e-8 to 1e-11, so its
-  pressure carries the rounding of the EOS. The saturation solver solves for equal Gibbs energy and takes the
+- Near the triple point of a light hydrocarbon the saturated liquid's compressibility is tiny (n-butane 5e-8,
+  isobutane 2e-9, propane 1.5e-11), so its pressure carries the rounding of the EOS. The saturation solver solves for equal Gibbs energy and takes the
   saturation pressure from the vapour, and its tolerances never go below the liquid's rounding noise.
 
 CoolProp itself is not a usable reference everywhere: near the triple point its saturation pressure is the liquid's
