@@ -33,6 +33,42 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
         ? Temperature.Max(TModel.MeltingTemperature(TModel.TripleLiquid.Pressure), TModel.MeltingTemperature(TModel.Critical.Pressure))
         : Temperature.FromKelvin(Math.BitIncrement(TModel.TripleLiquid.Temperature.Kelvin));
 
+    // Above the critical pressure CoolProp 8 checks liquid against the melting line too (CoolProp 6.4 did not), up to the
+    // EOS's pmax: 327.7 K for CO2, 301 K for water (ice VI at 1 GPa). Inverting the line costs more than the PT flash itself
+    // (1.1 us for CO2, 6 us for water's four segments), so a state is only checked when it is below a bound on the line:
+    // the higher end of the melting temperatures at the ends of its pressure bin, of AboveCriticalBins bins log-spaced from
+    // pc to pmax. A melting line has no maximum inside a bin (it rises with p; water's falls along ice Ih and then rises),
+    // so the bound holds.
+    private const int AboveCriticalBins = 64;
+    private static readonly double LogPc = Math.Log(TModel.Critical.Pressure.Pascal);
+    private static readonly double BinsPerLogP = AboveCriticalBins / (Math.Log(TModel.LimitPressureMax.Pascal) - LogPc);
+    private static readonly double[] MeltingBoundAbovePc = HasMeltingLine ? BuildMeltingBoundAbovePc() : [];
+
+    private static double[] BuildMeltingBoundAbovePc()
+    {
+        var bound = new double[AboveCriticalBins];
+        double Tm(int i) => TModel.MeltingTemperature(Pressure.FromPascal(Math.Exp(LogPc + i / BinsPerLogP))).Kelvin;
+        for (int i = 0; i < AboveCriticalBins; i++)
+            bound[i] = Math.Max(Tm(i), Tm(i + 1));
+        return bound;
+    }
+
+    /// <summary>
+    /// Whether (T, p) may lie below the melting line - for a fluid without one, below its triple point - where CoolProp's PT
+    /// flash rejects liquid states; false where it certainly does not. In plain doubles: EngineeringUnits.Fast from 2.2.154
+    /// on compares quantities within 1e-12 of each other as equal, and T = Ttriple has to be checked.
+    /// </summary>
+    internal static bool MayBeBelowMeltingLine(Temperature T, Pressure p)
+    {
+        double t = T.Kelvin, pa = p.Pascal;
+        if (!(pa > TModel.Critical.Pressure.Pascal))
+            return t < MeltingTemperatureMax.Kelvin;
+        if (!HasMeltingLine)
+            return false;
+        int bin = (int)((Math.Log(pa) - LogPc) * BinsPerLogP);
+        return bin >= AboveCriticalBins || t < MeltingBoundAbovePc[Math.Max(bin, 0)];
+    }
+
     /// <summary>
     /// The rounding noise of the EOS's pressure in a dense liquid, as a fluid constant: noise(p) / (rho R T), the
     /// absolute noise of Z = 1 + delta alphaR_delta - a sum of large terms that nearly cancel. Near the triple point the

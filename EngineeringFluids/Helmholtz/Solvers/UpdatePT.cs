@@ -33,7 +33,7 @@ internal static partial class Flash
         }
         else
         {
-            if (T < ModelLimits<TModel>.MeltingTemperatureMax)
+            if (ModelLimits<TModel>.MayBeBelowMeltingLine(T, p))
                 CheckMeltingLine(local, T, p);
 
             phase = DeterminePhaseCheapPure(local, T, p);
@@ -59,17 +59,27 @@ internal static partial class Flash
         local.SetPhase(strictHint ? phase : PhaseAfterPT(local, T, p, phase));
     }
 
-    // CoolProp's limits (its PT phase determination): between the triple-point and the critical pressure the liquid ends
-    // at the melting temperature - for a fluid without a melting line (ammonia, R134a) at Tmin, the triple point - with 1 mK
-    // tolerance; below the triple-point pressure only vapor above the triple-point temperature exists. Above the critical
-    // pressure CoolProp checks nothing.
-    // (Between 0.9999 x the triple-point pressure and the melting line's own p0 CoolProp fails to invert the line and
-    // rejects every state; that defect is not reproduced - the line is taken to end at the triple point there.)
+    // CoolProp's limits (its PT phase determination): above the triple-point pressure the liquid ends at the melting
+    // temperature, with 1 mK tolerance - above the critical pressure too, from CoolProp 8 on (6.4 checked nothing there) -
+    // and for a fluid without a melting line (ammonia, R134a) at Tmin, the triple point, between the triple-point and
+    // critical pressures; below the triple-point pressure only vapor above the triple-point temperature exists.
+    // (CoolProp 8's superancillary phase determination skips the Tmin check of a fluid without a melting line - its
+    // ancillary one still makes it - and accepts their liquid below the triple point: that is not reproduced. Nor is
+    // what it does between 0.9999 x the triple-point pressure and the melting line's own p_min, which it does not check:
+    // here the line is taken to end at the triple point.)
     private static void CheckMeltingLine<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure p) where TModel : struct, IHelmholtzModel<TModel>
     {
         Pressure Ptriple = a.TripleLiquid.Pressure;
         if (p > a.Critical.Pressure)
+        {
+            if (ModelLimits<TModel>.HasMeltingLine)
+            {
+                Temperature TmAbove = TModel.MeltingTemperature(p);
+                if (T < TmAbove - Temperature.FromKelvin(0.001))
+                    throw new InvalidOperationException($"UpdatePT: T={T.Kelvin} K is below the melting temperature {TmAbove.Kelvin} K at P={p.Pascal} Pa.");
+            }
             return;
+        }
 
         if (p < 0.9999 * Ptriple)
         {

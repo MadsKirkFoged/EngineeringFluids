@@ -13,7 +13,7 @@ using SU = EngineeringUnits;
 
 namespace TestProject;
 
-// The brines (CoolProp's INCOMP::MPG and INCOMP::MEG) against SharpFluids 3.0.510 / CoolProp 6.4.2dev.
+// The brines (CoolProp's INCOMP::MPG and INCOMP::MEG) against SharpFluids 3.0.518 / CoolProp 8.0.0.
 //
 // SharpFluids: new Fluid(FluidList.MixPropyleneGlycolAQ) + SetFraction(percent), the way COMP2.PlantSolver uses it, over
 // PlantSolver's range: 10 to 60 % by mass, from 1 K above the freezing point to 100 °C, 1 to 10 bar. Every value
@@ -31,8 +31,6 @@ namespace TestProject;
 // EngineeringFluids iterates Newton to rounding.
 //
 // Known CoolProp behaviour these tests pin (a fix in SharpFluids shows up as a failing test here):
-//  - At exactly T = Tbase (the centre of the fits: 305.8583 K for MPG, 304.878 K for MEG) CoolProp's dρ/dT throws
-//    ("a fraction cannot be evaluated with zero as denominator"), and SharpFluids reports h = s = 0 for that state.
 //  - CoolProp's PS flash gives up after 10 Brent steps: a few states in the grid fail.
 //  - SharpFluids' Quality for a brine is 0 (never set); EngineeringFluids says -1, its single-phase value.
 [TestClass]
@@ -276,24 +274,26 @@ public class IncompressibleBrineTests
     [DataTestMethod]
     [DataRow("MPG")]
     [DataRow("MEG")]
-    public void KnownCoolPropDefect_AtExactlyTbase_EnthalpyAndEntropyAreZero(string brineName)
+    // CoolProp 6.4's dρ/dT threw at exactly T = Tbase (a zero denominator) and SharpFluids reported h = s = 0 there;
+    // CoolProp 8 evaluates the state, and SharpFluids' h and s at Tbase are the continuous values EngineeringFluids gives
+    public void AtExactlyTbase_EnthalpyAndEntropyMatchCoolProp(string brineName)
     {
         Brine brine = Get(brineName);
         var f = new Fluid(brine.SharpFluids);
         f.SetFraction(30);
         f.UpdatePT(SU.Pressure.FromBar(2), SU.Temperature.FromKelvins(brine.Tbase));
         Assert.IsFalse(f.FailState);
-        Assert.AreEqual(0.0, f.Enthalpy!.JoulePerKilogram, "SharpFluids' h at Tbase");
-        Assert.AreEqual(0.0, f.Entropy!.JoulePerKilogramKelvin, "SharpFluids' s at Tbase");
 
-        // EngineeringFluids: the continuous value - CoolProp's own one ulp above Tbase
         using var c = new CoolPropBrine(brine.Name, 0.3);
-        Assert.IsTrue(c.Update(CoolPropBrine.PT, 2e5, Math.BitIncrement(brine.Tbase)));
+        Assert.IsTrue(c.Update(CoolPropBrine.PT, 2e5, brine.Tbase));
         IncompressibleBrine e = brine.Create(0.3);
         e.UpdatePT(Pressure.FromBar(2), Temperature.FromKelvin(brine.Tbase));
         Assert.IsTrue(c.Hmass > 4e4, "a real enthalpy");
-        Assert.AreEqual(c.Hmass, e.Enthalpy.JoulePerKilogram, 1e-12 * c.Cpmass * brine.Tbase);
-        Assert.AreEqual(c.Smass, e.Entropy.JoulePerKilogramKelvin, 1e-12 * c.Cpmass);
+        foreach (var (who, h, s) in new[] { ("SharpFluids", f.Enthalpy!.JoulePerKilogram, f.Entropy!.JoulePerKilogramKelvin), ("EngineeringFluids", e.Enthalpy.JoulePerKilogram, e.Entropy.JoulePerKilogramKelvin) })
+        {
+            Assert.AreEqual(c.Hmass, h, 1e-12 * c.Cpmass * brine.Tbase, $"{who}' h at Tbase");
+            Assert.AreEqual(c.Smass, s, 1e-12 * c.Cpmass, $"{who}' s at Tbase");
+        }
     }
 
     [TestMethod]
@@ -571,7 +571,7 @@ public class IncompressibleBrineTests
     // ----------------------------------------------------------------------------------------
 
     /// <summary>
-    /// CoolProp 6.4.2dev's AbstractState for an INCOMP brine: SharpFluids' wrapper creates it, sets the mass fraction
+    /// CoolProp 8.0.0's AbstractState for an INCOMP brine: SharpFluids' wrapper creates it, sets the mass fraction
     /// and updates it (it turns CoolProp errors into exceptions, and serializes the calls that load CoolProp's
     /// libraries), and the values are read through the CoolProp64 library's own exports - no EngineeringUnits rounding.
     /// </summary>

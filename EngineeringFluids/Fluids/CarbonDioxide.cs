@@ -89,7 +89,7 @@ public readonly struct CarbonDioxideModel : IHelmholtzModel<CarbonDioxideModel>
     private static readonly MeltingLine Melting = new(MeltingLine.Form.PolynomialInTheta,
         new MeltingLine.Part(T_0: 216.592, p_0: 517950, T_min: 216.592, T_max: 330, a: [1955.539, 2055.4593], t: [1, 2]));
 
-    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureBetween(p, TripleLiquidPoint.Pressure, CriticalPoint.Pressure);
+    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureFrom(p, TripleLiquidPoint.Pressure);
 
     // ---------------------------
     // Equation of state

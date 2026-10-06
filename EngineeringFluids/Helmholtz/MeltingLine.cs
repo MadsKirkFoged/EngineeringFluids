@@ -16,8 +16,8 @@ namespace EngineeringFluids.Helmholtz;
 /// p(T_max)] holds p, solved in [T_min, T_max]. Where CoolProp throws (no segment), these return NaN.
 /// </summary>
 /// <remarks>
-/// A model's <see cref="Fluids.IHelmholtzModel{TSelf}.MeltingTemperature"/> is <see cref="TemperatureBetween"/> with
-/// the triple-point and critical pressures. The polynomial forms are inverted by Newton's method inside the segment's
+/// A model's <see cref="Fluids.IHelmholtzModel{TSelf}.MeltingTemperature"/> is <see cref="TemperatureFrom"/> its
+/// triple-point pressure. The polynomial forms are inverted by Newton's method inside the segment's
 /// bracket (to ~1e-14 relative; CoolProp's Brent stops at 1e-12), allocation-free.
 /// </remarks>
 public sealed class MeltingLine
@@ -124,6 +124,13 @@ public sealed class MeltingLine
         Pressure lo = Pressure.Min(PressureMin, PressureMax), hi = Pressure.Max(PressureMin, PressureMax);
         return MeltingTemperature(p.Clamp(lo, hi));
     }
+
+    /// <summary>
+    /// The melting temperature at <paramref name="p"/> from <paramref name="pLow"/> up - a model's triple-point pressure:
+    /// from CoolProp 8 on its PT flash checks liquid states against the line above the critical pressure too - and NaN
+    /// below; otherwise as <see cref="TemperatureBetween"/>.
+    /// </summary>
+    public Temperature TemperatureFrom(Pressure p, Pressure pLow) => TemperatureBetween(p, pLow, Pressure.FromPascal(double.PositiveInfinity));
 
     private static bool InClosedRange(double x1, double x2, double x) => x >= Math.Min(x1, x2) && x <= Math.Max(x1, x2);
 

@@ -10,20 +10,20 @@ using System.Linq;
 
 namespace TestProject;
 
-// The generated isobutane model (Fluids/IsoButane.cs: Buecker-Wagner as CoolProp 6.4.2dev has it, on the generic term
-// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.510 ships, through its AbstractState at the same
+// The generated isobutane model (Fluids/IsoButane.cs: Buecker-Wagner as CoolProp 8.0.0 has it, on the generic term
+// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.518 ships, through its AbstractState at the same
 // (T, rho) - and against itself: the Helmholtz terms, numerical derivatives, the isotherm path against the full
 // evaluation, the saturation solver against CoolProp's QT flash and the traced dome, the generated ancillary tables, the
 // fast two-phase flashes against the exact ones, and where the dome ends.
 //
-// The EOS's own critical point is its reducing state, 407.81 K, 7 mK below the critical temperature CoolProp states
-// (407.817 K): the dome, the ancillary tables and SolveAtT end there (see IsoButaneParityTests). CoolProp is never asked
-// inside the dome at (T, rho), and never at a critical point.
+// The EOS's own critical point is its reducing state, 407.81 K: the dome, the ancillary tables and SolveAtT end there.
+// CoolProp 8 states it as Tc (407.8100000000046 K); CoolProp 6.4 stated 407.817 K, 7 mK above it (see
+// IsoButaneParityTests). CoolProp is never asked inside the dome at (T, rho), and never at a critical point.
 [TestClass]
 public class IsoButaneEosTests
 {
-    private const double Tc = 407.817;     // CoolProp's
-    private const double TcEos = 407.81;   // the EOS's (its reducing temperature): the dome ends here
+    private static readonly double Tc = IsoButaneModel.Critical.Temperature.Kelvin; // CoolProp 8's, the EOS's own
+    private const double TcEos = 407.81;   // the EOS's reducing temperature: the dome ends here (4.6e-12 K below Tc)
     private const double Ttriple = 113.73;
     private const double RhoCrit = 3879.756788283995; // mol/m3
     private const double MolarMass = 0.0581222;        // kg/mol
@@ -272,11 +272,11 @@ public class IsoButaneEosTests
     // ------------------------------------------------------------------
     // (c) SolveAtT against CoolProp's QT flash, and against the traced dome where CoolProp is no reference
     // ------------------------------------------------------------------
-    // CoolProp's QT flash is a reference up to its splines at 407.7518 K (see IsoButaneParityTests), with a looser band
-    // from 405 K on, where the dome flattens. Its densities are on the dome down to the triple point (to 3e-11), but the
-    // saturation pressure it reports is the liquid's, which carries the rounding of Z_L (~1e-9 at the triple point): 3e-5
-    // off below 130 K, 4e-8 at 150 - 160 K, 3e-9 at 170 - 180 K, 7e-10 from 180 K. So from 150 to 190 K its pressure is
-    // compared more loosely.
+    // CoolProp's QT flash is a reference up to 407.75 K (CoolProp 6.4 read critical-region splines from 407.7518 K up;
+    // CoolProp 8's superancillary does not, see IsoButaneParityTests), with a looser band from 405 K on, where the dome
+    // flattens. Its densities are on the dome down to the triple point (to 1e-14), but the saturation pressure it reports
+    // is off the EOS's pressure at them near the triple point: 1.3e-6 at 113.8 K, 9e-10 at 150 K (CoolProp 6.4: the liquid's
+    // pressure, 4e-8 at 150 - 160 K). So from 150 to 190 K its pressure is compared more loosely.
     [TestMethod]
     public void SolveAtT_MatchesCoolProp_From150KToItsSplines()
     {
@@ -428,16 +428,20 @@ public class IsoButaneEosTests
         Assert.IsTrue(worstV < 1e-8, $"rhoV {worstV:E2}");
 
         // Clamped outside [Ttriple, TcEos], NaN through; from the EOS's critical temperature on the critical values
-        Assert.AreEqual(IsoButaneModel.SaturationPressure(Temperature.FromKelvin(Ttriple)).Pascal, IsoButaneModel.SaturationPressure(Temperature.FromKelvin(100)).Pascal);
+        // (to rounding: the clamped end of the table is evaluated at its own stored triple point)
+        double pTriple = IsoButaneModel.SaturationPressure(Temperature.FromKelvin(Ttriple)).Pascal;
+        Assert.AreEqual(pTriple, IsoButaneModel.SaturationPressure(Temperature.FromKelvin(100)).Pascal, 1e-13 * pTriple);
         Assert.AreEqual(PcEos, IsoButaneModel.SaturationPressure(Temperature.FromKelvin(TcEos)).Pascal, 1e-3);
         Assert.AreEqual(PcEos, IsoButaneModel.SaturationPressure(Temperature.FromKelvin(Tc)).Pascal, 1e-3);
-        Assert.AreEqual(TcEos, IsoButaneModel.SaturationTemperature(Pressure.FromPascal(1e7)).Kelvin);
+        Assert.AreEqual(Tc, IsoButaneModel.SaturationTemperature(Pressure.FromPascal(1e7)).Kelvin);
         Assert.AreEqual(Ttriple, IsoButaneModel.SaturationTemperature(Pressure.FromPascal(1e-3)).Kelvin, 1e-9);
         Assert.IsTrue(double.IsNaN(IsoButaneModel.SaturationTemperature(Pressure.FromPascal(double.NaN)).Kelvin));
+        // (to 2e-6: the tables regenerated for CoolProp 8's Tc end 9.5e-7 below the critical density - which a flat
+        // inflection fixes in double precision only to ~1e-7; the 6.4 tables ended on it, at the reducing state, to 1e-9)
         foreach (double T in new[] { TcEos, 407.815 })
         {
-            Assert.AreEqual(RhoCrit, IsoButaneModel.DewDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter, 1e-9 * RhoCrit);
-            Assert.AreEqual(RhoCrit, IsoButaneModel.BubbleDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter, 1e-9 * RhoCrit);
+            Assert.AreEqual(RhoCrit, IsoButaneModel.DewDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter, 2e-6 * RhoCrit);
+            Assert.AreEqual(RhoCrit, IsoButaneModel.BubbleDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter, 2e-6 * RhoCrit);
         }
     }
 
@@ -489,9 +493,10 @@ public class IsoButaneEosTests
         Assert.IsTrue(worst[1] < 1e-7, $"{worst[1]:E2} at {worstAt[1]}");
     }
 
-    // Between the end of the EOS's dome (407.81 K) and CoolProp's Tc (407.817 K) the fast two-phase flashes reject like
-    // they do within 1 mK of the dome's end, the PT flash finds the gas (there is no liquid branch), and the DP flash
-    // searches above the dome from its end, where the isotherms rise past Pc below the critical density
+    // Between the end of the EOS's dome (407.81 K, CoolProp 8's Tc) and the Tc CoolProp 6.4 stated (407.817 K) the fast
+    // two-phase flashes reject like they do within 1 mK of the dome's end, the PT flash finds the gas (there is no liquid
+    // branch), and the DP flash searches above the dome from its end, where the isotherms rise past Pc below the critical
+    // density
     [TestMethod]
     public void BetweenTheEndOfTheDomeAndCoolPropsTc()
     {

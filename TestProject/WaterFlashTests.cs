@@ -181,7 +181,8 @@ public class WaterFastVsExactTests
 //  - TS: below the maximum the liquid's entropy RISES with pressure, so a compressed liquid's entropy is also that of a
 //    two-phase state at the same T with a tiny quality. CoolProp's TS flash checks the dome first and returns the
 //    two-phase state.
-//  - HS: CoolProp's HS flash fails or misses the input for most liquid states below ~450 K (see the Known tests).
+//  - HS: CoolProp 6.4's HS flash failed or missed the input for most liquid states below ~450 K; CoolProp 8's finds all
+//    of them in this band, Water's 87 of 143 (see WaterParityTests.UpdateHS_ColdLiquid_CoolProp8FindsTheStateWaterMisses).
 // Water must give CoolProp's answers where CoolProp has one.
 [TestClass]
 public class WaterDensityMaximumTests
@@ -441,7 +442,7 @@ public class WaterFactoryTests
     {
         IEngineeringFluid fluid = EngineeringFluid.Create(name);
         Assert.IsInstanceOfType(fluid, typeof(Ammonia));
-        Assert.AreEqual(405.56, fluid.CriticalTemperature.Kelvin);
+        Assert.AreEqual(405.55999997326353, fluid.CriticalTemperature.Kelvin); // CoolProp 8's, on the EOS (6.4 tabulated 405.56 K)
     }
 
     [TestMethod]
@@ -461,13 +462,14 @@ public class WaterFactoryTests
             Assert.IsTrue(EngineeringFluid.IsSupported(name), name);
     }
 
-    // The constants need no EOS evaluation, and are CoolProp's (Water.json, IAPWS-95)
+    // The constants need no EOS evaluation, and are CoolProp 8's (Water.json, IAPWS-95; the critical point located on the
+    // EOS, 1.3e-11 K and 2.2e-6 Pa below the tabulated 647.096 K and 22064000 Pa)
     [TestMethod]
     public void Constants_ThroughTheInterface_AreWaters()
     {
         IEngineeringFluid w = EngineeringFluid.Create("Water");
-        Assert.AreEqual(647.096, w.CriticalTemperature.Kelvin);
-        Assert.AreEqual(22064000.0, w.CriticalPressure.Pascal);
+        Assert.AreEqual(647.0959999999873, w.CriticalTemperature.Kelvin);
+        Assert.AreEqual(22063999.999997754, w.CriticalPressure.Pascal);
         Assert.AreEqual(0.018015268, w.MolarMass.KilogramPerMole);
         Assert.AreEqual(273.16, w.LimitTemperatureMin.Kelvin);
         Assert.AreEqual(273.16, w.T_freeze.Kelvin);

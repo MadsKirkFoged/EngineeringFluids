@@ -10,34 +10,36 @@ using System.Linq;
 
 namespace TestProject;
 
-// The generated R134a model (Fluids/R134a.cs: Tillner-Roth and Baehr as CoolProp 6.4.2dev has it, on the generic term
-// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.510 ships, through its AbstractState at the same
+// The generated R134a model (Fluids/R134a.cs: Tillner-Roth and Baehr as CoolProp 8.0.0 has it, on the generic term
+// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.518 ships, through its AbstractState at the same
 // (T, rho) - and against itself: the Helmholtz terms one by one, numerical derivatives, the isotherm path against the
 // full evaluation, the saturation solver against CoolProp's QT flash, the generated ancillary tables, and the fast
 // two-phase flashes against the exact ones.
 //
-// CoolProp is never asked inside the dome at (T, rho), and never exactly at the critical point. Its saturation is only an
-// oracle below 371.568 K: above, it reads R134a.json's critical-region splines (R134aParityTests pins that), so from there
-// to Tc the dome is checked against the EOS itself (equal pressure and Gibbs energy) and against the ancillary tables,
-// which Tools/AncillaryGenerator fitted to the dome as it traced it independently, by continuation.
+// CoolProp is never asked inside the dome at (T, rho), and never exactly at the critical point. Above 371.568 K CoolProp
+// 6.4's saturation read R134a.json's critical-region splines (CoolProp 8's superancillary does not, see R134aParityTests),
+// so from there to Tc the dome is checked against the EOS itself (equal pressure and Gibbs energy) and against the
+// ancillary tables, which Tools/AncillaryGenerator fitted to the dome as it traced it independently, by continuation.
 //
-// CoolProp's tabulated critical point (374.21 K, 5017.053 mol/m3, 4059280 Pa) is not Tillner-Roth's: the EOS's own is
-// 1.97 mK hotter, and the dome is still open at 374.21 K. The model keeps CoolProp's for every decision, as CoolProp does;
-// the ancillary tables close at the EOS's own.
+// CoolProp 6.4's tabulated critical point (374.21 K, 5017.053 mol/m3, 4059280 Pa) is not Tillner-Roth's: the EOS's own is
+// 1.97 mK hotter, and the dome is still open at 374.21 K. CoolProp 8 locates the critical point on the EOS and states that
+// one, and the model carries it; the ancillary tables close there.
 [TestClass]
 public class R134aEosTests
 {
+    // CoolProp 6.4's tabulated critical point
     private const double Tc = 374.21;
     private const double Ttriple = 169.85;
     private const double RhoCrit = 5017.053;    // mol/m3
     private const double MolarMass = 0.102032;  // kg/mol
 
-    // Tillner-Roth's own critical point (Tools/AncillaryGenerator: dp/drho = d2p/drho2 = 0 from CoolProp's tabulated one)
+    // Tillner-Roth's own critical point (Tools/AncillaryGenerator: dp/drho = d2p/drho2 = 0 from the tabulated one; CoolProp
+    // 8's, as the model carries it, agrees to 8e-15 in T, 9e-9 in density)
     private const double TcEos = 374.2119665849483;
     private const double RhoCritEos = 5017.495576214297;  // mol/m3
     private const double PcEos = 4059276.3737908043;      // Pa
 
-    // CoolProp's saturation reads its critical-region splines from here
+    // CoolProp 6.4's saturation read its critical-region splines from here
     private const double SplinesTmin = R134aParityTests.SplinesTmin;
 
     private static string At(double T, double rho) => string.Create(CultureInfo.InvariantCulture, $"T={T:G9} K, rho={rho:G9} kg/m3");

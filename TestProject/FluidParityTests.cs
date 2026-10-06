@@ -11,7 +11,7 @@ using Phases = EngineeringFluids.Helmholtz.Phase.Phases;
 
 namespace TestProject;
 
-// A fluid against SharpFluids (CoolProp 6.4.2dev), update by update and region by region - WaterParityTests made
+// A fluid against SharpFluids (3.0.518, CoolProp 8.0.0), update by update and region by region - WaterParityTests made
 // generic, so that a new fluid's parity tests are a FluidParityDefinition (what the fluid is, its range and the states to
 // compare at) and the fluid's own Known* pins:
 //
@@ -403,6 +403,11 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
     // are ~1e-3 Pa of pressure; liquid pressures are compared against at least this much
     private const double LiquidPressureFloor = 1e4; // Pa
 
+    // How closely CoolProp 8's HS flash converges h (relative), with a margin: it meets s to ~1e-12 but leaves h up to 7.1e-9
+    // off (n-butane's saturated liquid at 225 K, 6.6e-4 J/kg; isobutane's at 238 and 263 K: 1.7e-9, 3.8e-9). In a liquid at
+    // constant s that is p off by rho dh: 4e-5 at n-butane's 10.6 kPa, 3.2e-3 at propane's 77 Pa.
+    private const double HsEnthalpyResolution = 2e-8;
+
     private static readonly Check[] Checks =
     {
         new("Temperature", s => s.T, StateTol, 1),
@@ -455,13 +460,26 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         if (state.Region == Regions.NearCritical)
             return isState ? NearCriticalStateTol : NearCriticalPropertyTol;
 
-        if (c.Name is "Pressure" && sf.D > Setup.RhoCrit && Math.Abs(sf.P) < LiquidPressureFloor)
-            return c.Tol * LiquidPressureFloor / Math.Max(Math.Abs(sf.P), c.Floor);
-
-        // Tsat is a function of that pressure: where it is not an input of the flash, a liquid's below the floor is not
+        // Tsat is a function of the pressure: where that is not an input of the flash, a liquid's below LiquidPressureFloor is not
         // determined well enough for Tsat to be comparable (an HS flash of isobutane's liquid at 30 Pa: p 3e-5 apart)
         if (c.Name is "Tsat" && sf.D > Setup.RhoCrit && Math.Abs(sf.P) < LiquidPressureFloor && Flashes[flash] is { } f && f.A != Input.P && f.B != Input.P)
             return null;
+
+        // HS of a liquid fixes its pressure only through h - at constant s, dh = v dp - and CoolProp's HS flash converges h
+        // to HsEnthalpyResolution only: its pressure is up to HsEnthalpyResolution |h| rho off, and Tsat(p) with it
+        if (flash == "HS" && state.LiquidLike && c.Name is "Pressure" or "Tsat")
+        {
+            double dp = HsEnthalpyResolution * Math.Abs(state.H) * state.D;
+            if (c.Name is "Pressure")
+                return Math.Max(c.Tol * LiquidPressureFloor / Math.Max(Math.Abs(sf.P), LiquidPressureFloor), c.Tol + dp / Math.Max(Math.Abs(sf.P), c.Floor));
+            IEngineeringFluid e = Setup.Create();
+            double t0 = e.GetSatTemperature(Pressure.FromPascal(Math.Max(sf.P - dp, Setup.Ptriple))).Kelvin;
+            double t1 = e.GetSatTemperature(Pressure.FromPascal(sf.P + dp)).Kelvin;
+            return c.Tol + Math.Abs(t1 - t0) / sf.Tsat;
+        }
+
+        if (c.Name is "Pressure" && sf.D > Setup.RhoCrit && Math.Abs(sf.P) < LiquidPressureFloor)
+            return c.Tol * LiquidPressureFloor / Math.Max(Math.Abs(sf.P), c.Floor);
 
         if (SharpFluidsQuality(sf) >= 0)
         {
@@ -545,6 +563,12 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
             double sfQ = SharpFluidsQuality(sf);
             double twoPhaseQ = sfQ == -1 ? ef.Q : sfQ;
             bool boundaryAmbiguity = (sfQ == -1) != (ef.Q == -1) && (state.OnSaturationLine || twoPhaseQ <= 1e-9 || twoPhaseQ >= 1 - 1e-9);
+            // Both two-phase, one exactly on a saturation line and the other a rounding inside it (CoolProp 8's HS flash
+            // lands isobutane's saturated liquid at 283 K at q = 1.1e-9): the same state again, but the mixture densities
+            // differ by that quality times vV - vL, and so do the bulk properties evaluated at them - the compressibility
+            // of a mixture just inside the liquid line, the EOS's at a density 1e-7 below the liquid's, by 1.5e-6
+            static bool OnALine(double q) => q <= TwoPhaseQualityTol || q >= 1 - TwoPhaseQualityTol;
+            bool lineAmbiguity = boundaryAmbiguity || (sfQ != -1 && ef.Q != -1 && sfQ != ef.Q && OnALine(sfQ) && OnALine(ef.Q));
             if (!boundaryAmbiguity)
             {
                 if (!(Math.Abs(sfQ - ef.Q) <= (state.Region == Regions.NearCritical ? NearCriticalQualityTol : QualityTol)))
@@ -557,10 +581,17 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
             {
                 if (c.When is not null && !(c.When(sf) && c.When(ef)))
                     continue;
-                if (boundaryAmbiguity && c.Name is "SoundSpeed" or "SurfaceTension" or "GasDensity" or "LiquidDensity" or "Cp" or "Cv" or "DynamicViscosity" or "Conductivity" or "Prandtl" or "Compressibility")
+                if (boundaryAmbiguity && c.Name is "SoundSpeed" or "SurfaceTension" or "GasDensity" or "LiquidDensity")
                     continue; // saturated vs single-phase conventions differ for these; the state itself is compared above
+                if (lineAmbiguity && BulkProperties.Contains(c.Name))
+                    continue;
                 if (Tolerance(c, flashName, state, sf) is not double tol)
                     continue;
+                // The density of a state one system puts on the line and the other a rounding inside it, in single phase
+                // by SharpFluids' account: within the quality difference too (propane's HS flash at 18 Pa: q = 1.3e-9 is a
+                // 1.2e-3 lower mixture density, where vV/vL is 1e6)
+                if (boundaryAmbiguity && sfQ == -1 && c.Name is "Density")
+                    tol += TwoPhaseQualityTol * ef.D * Math.Abs(1 / ef.GasD - 1 / ef.LiqD);
                 double a = c.Get(sf), b = c.Get(ef);
                 double err = Math.Abs(a - b) / Math.Max(Math.Abs(a), c.Floor);
                 if (!(err <= tol))
@@ -579,8 +610,8 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         Console.WriteLine(report);
 
         Assert.AreEqual(0, problems.Count, $"{problems.Count} differences for {flashName}/{region}:\n  " + string.Join("\n  ", problems.Take(25)) + "\n" + report);
-        // Where SharpFluids' answer is invalid (CO2's DS on the saturation lines, mostly), EngineeringFluids finding the
-        // reference state counts as verified too
+        // Where SharpFluids' answer is invalid (on CoolProp 6.4: CO2's DS on the saturation lines, mostly), EngineeringFluids
+        // finding the reference state counts as verified too
         int verified = compared + onlyOursSolved + oursWhereSharpInvalid;
         Assert.IsTrue(verified >= MinComparedFraction * states.Count, $"Only {verified} of {states.Count} states verified for {flashName}/{region}.\n{report}");
     }
@@ -665,7 +696,9 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
 
         // From the triple-point pressure to 0.9999 Pc, and from the triple point to 5 mK below Tc (or the definition's
         // SaturationCheck* range)
-        double pLow = d.SaturationCheckPmin ?? d.Ptriple, tLow = d.SaturationCheckTmin ?? d.Ttriple;
+        // (SharpFluids keeps 15 significant digits: its triple-point pressure can round a hair above the model's, and below
+        // it its GetSatTemperature returns null)
+        double pLow = d.SaturationCheckPmin ?? d.Ptriple * (1 + 1e-14), tLow = d.SaturationCheckTmin ?? d.Ttriple;
         double pMax = d.SaturationCheckPmax ?? 0.9999 * d.Pc, tMax = d.SaturationCheckTmax ?? d.Tc - 5e-3;
         double[] pressures = Enumerable.Range(0, 30).Select(i => i == 0 ? pLow : Math.Exp(Math.Log(pLow) + i * (Math.Log(pMax) - Math.Log(pLow)) / 29)).ToArray();
         double[] temperatures = Enumerable.Range(0, 30).Select(i => tLow + i * (tMax - tLow) / 29).ToArray();
@@ -690,9 +723,9 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         for (int i = 0; i < temperatures.Length; i++)
             Assert.AreEqual(psat[i], e.GetSatPressure(Temperature.FromKelvin(temperatures[i])).Pascal, Math.Max(d.SaturationPressureTol * psat[i], d.SaturationPressureNoise), $"psat at {temperatures[i]} K");
 
-        // Both: above the critical point the critical values
-        Assert.AreEqual(tAbove, e.GetSatTemperature(Pressure.FromPascal(1.5 * d.Pc)).Kelvin);
-        Assert.AreEqual(pAbove, e.GetSatPressure(Temperature.FromKelvin(d.Tc + 10)).Pascal);
+        // Both: above the critical point the critical values (SharpFluids' to its 15 significant digits)
+        Assert.AreEqual(tAbove, e.GetSatTemperature(Pressure.FromPascal(1.5 * d.Pc)).Kelvin, 1e-14 * tAbove);
+        Assert.AreEqual(pAbove, e.GetSatPressure(Temperature.FromKelvin(d.Tc + 10)).Pascal, 1e-14 * pAbove);
     }
 
     // Tsat of single-phase states (the boiling limit a model reads off a liquid or gas state)
@@ -716,16 +749,22 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         }
     }
 
-    // At exactly Pc both give the critical point for every quality
+    // At Pc both give the critical point for every quality. SharpFluids' Pc is the model's to 15 significant digits (with
+    // all of them, rounded through EngineeringUnits, it can land above CoolProp 8's pmax_num, and its PQ flash fails). CoolProp
+    // 8 labels that state two-phase, with the quality asked for; 6.4 said critical point, as EngineeringFluids still does.
     [TestMethod]
     public void UpdatePXExact_AtTheCriticalPressure_GivesSharpFluidsCriticalPoint()
     {
-        Snapshot sf = RunSharpFluids(f => f.UpdatePX(EngineeringUnits.Pressure.FromPascal(Setup.Pc), 0.3));
-        Assert.AreEqual((int)Phases.CriticalPoint, sf.Phase);
+        double pc = new Fluid(Setup.SharpFluids).CriticalPressure!.Pascal;
+        Assert.AreEqual(Setup.Pc, pc, 1e-14 * Setup.Pc);
+        Snapshot sf = RunSharpFluids(f => f.UpdatePX(EngineeringUnits.Pressure.FromPascal(pc), 0.3));
+        Assert.AreEqual((int)Phases.Twophase, sf.Phase);
+        Assert.AreEqual(0.3, sf.Q);
 
-        Snapshot ef = RunEngineeringFluids(e => e.UpdatePXExact(Pressure.FromPascal(Setup.Pc), 0.3));
+        Snapshot ef = RunEngineeringFluids(e => e.UpdatePXExact(Pressure.FromPascal(pc), 0.3));
         Assert.AreEqual((int)Phases.CriticalPoint, ef.Phase);
-        Assert.AreEqual(sf.T, ef.T, 1e-12);
+        Assert.AreEqual(Setup.Tc, ef.T);
+        Assert.AreEqual(sf.T, ef.T, 1e-14 * sf.T);
         Assert.AreEqual(sf.P, ef.P, 1e-6);
         Assert.AreEqual(sf.D, ef.D, StateTol * sf.D);
         Assert.AreEqual(sf.H, ef.H, StateTol * Math.Abs(sf.H));

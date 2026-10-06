@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 
 namespace TestProject;
 
-// CoolProp's water, called straight into the CoolProp64 library the SharpFluids package ships (CoolProp 6.4.2dev; its
+// CoolProp's water, called straight into the CoolProp64 library the SharpFluids package ships (CoolProp 8.0.0; its
 // SharpFluids wrapper returns 0 for the alphaR derivatives). Only ever give it inputs it can solve: a C++ exception
 // thrown through these exports crashes the test process. And only from tests that do not run in parallel: CoolProp
 // loads its fluid library on first use without a lock, and two threads doing that at once crash it too.
@@ -255,7 +255,7 @@ public class WaterTransportCorrelationTests
     }
 }
 
-// Water's transport properties through the state, against CoolProp 6.4.2dev (the SharpFluids 3.0.510 build).
+// Water's transport properties through the state, against CoolProp 8.0.0 (the SharpFluids 3.0.518 build).
 //
 // ======================================================================================================================
 // THESE NEED THE IAPWS-95 EOS (WaterEos) AND THE WATER ANCILLARIES. Until those are merged every test here fails with

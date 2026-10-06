@@ -42,8 +42,8 @@ public interface IHelmholtzModel<TSelf> where TSelf : struct, IHelmholtzModel<TS
     static abstract Pressure LimitPressureMax { get; }
 
     /// <summary>
-    /// The melting temperature at <paramref name="p"/> between the triple-point and critical pressures (where CoolProp
-    /// checks the liquid against it), or NaN for a fluid CoolProp has no melting line for.
+    /// The melting temperature at <paramref name="p"/> from the triple-point pressure up (where CoolProp 8 checks the
+    /// liquid against it; NaN below), or NaN for a fluid CoolProp has no melting line for.
     /// </summary>
     static abstract Temperature MeltingTemperature(Pressure p);
 

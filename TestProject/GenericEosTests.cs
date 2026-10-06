@@ -7,7 +7,7 @@ using System.Linq;
 
 namespace TestProject;
 
-// The generic Helmholtz term classes (Helmholtz/Terms) and MeltingLine against CoolProp 6.4.2dev, for the fluids
+// The generic Helmholtz term classes (Helmholtz/Terms) and MeltingLine against CoolProp 8.0.0, for the fluids
 // Tools/FluidCodegen.cs can generate: each fluid's EOS built from CoolProp's own fluid file (CoolPropEosJson - the
 // codegen's mapping), evaluated at single-phase states CoolProp's PT flash found, and compared term sum by term sum with
 // CoolProp's alpha0, alphaR and their derivatives at the same (rho, T). So the next fluid's generated model is checked
@@ -65,6 +65,11 @@ public class GenericEosTests
                 continue;
             foreach (double p in Enumerable.Range(0, 12).Select(i => Math.Exp(Math.Log(pLow) + i * (Math.Log(pHigh) - Math.Log(pLow)) / 11)))
             {
+                // CoolProp 8's PT flash rejects liquid below the melting line above Pc too (6.4 did not check there), and
+                // through PropsSI such a rejection is left pending and thrown by the next call ("FATAL: An earlier pending
+                // exception from unmanaged code was missed"): states within 10 mK of the line are left out
+                if (eos.Melting?.TemperatureFrom(Pressure.FromPascal(p), Pressure.FromPascal(ptriple)).Kelvin is double tm && t < tm + 0.01)
+                    continue;
                 double rho = CoolPropFunctions.PropsSI("Dmolar", "P", p, "T", t, fluid);
                 if (!double.IsFinite(rho) || rho <= 0 || rho > 1e7)
                     continue;

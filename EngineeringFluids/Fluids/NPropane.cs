@@ -87,7 +87,7 @@ public readonly struct NPropaneModel : IHelmholtzModel<NPropaneModel>
     private static readonly MeltingLine Melting = new(MeltingLine.Form.Simon,
         new MeltingLine.Part(T_0: 85.525, p_0: 0.00017207065534365437, T_min: 85.525, T_max: 175, a: [718000000.0], t: [1.283]));
 
-    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureBetween(p, TripleLiquidPoint.Pressure, CriticalPoint.Pressure);
+    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureFrom(p, TripleLiquidPoint.Pressure);
 
     // ---------------------------
     // Equation of state

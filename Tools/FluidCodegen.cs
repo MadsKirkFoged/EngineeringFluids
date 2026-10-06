@@ -374,7 +374,7 @@ internal static class Emitter
                              $"T_max: {FluidFile.Lit(part["T_max"])}, a: {a}, t: {t}){(i == meltParts.Count - 1 ? ");" : ",")}");
             }
             s.AppendLine();
-            s.AppendLine("    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureBetween(p, TripleLiquidPoint.Pressure, CriticalPoint.Pressure);");
+            s.AppendLine("    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureFrom(p, TripleLiquidPoint.Pressure);");
         }
         s.AppendLine();
 

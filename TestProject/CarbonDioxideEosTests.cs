@@ -10,8 +10,8 @@ using System.Linq;
 
 namespace TestProject;
 
-// The generated CO2 model (Fluids/CarbonDioxide.cs: Span-Wagner as CoolProp 6.4.2dev has it, on the generic term
-// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.510 ships, through its AbstractState at the same
+// The generated CO2 model (Fluids/CarbonDioxide.cs: Span-Wagner as CoolProp 8.0.0 has it, on the generic term
+// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.518 ships, through its AbstractState at the same
 // (T, rho) - and against itself: the Helmholtz terms one by one, numerical derivatives, the isotherm path against the
 // full evaluation, the saturation solver against CoolProp's QT flash, the generated ancillary tables, and the fast
 // two-phase flashes against the exact ones. (The term classes and MeltingLine on other fluids' coefficients:
@@ -21,9 +21,10 @@ namespace TestProject;
 [TestClass]
 public class CarbonDioxideEosTests
 {
-    private const double Tc = 304.1282;
+    // CoolProp 8's critical point, located on the EOS (6.4 tabulated 304.1282 K, 10624.9063 mol/m3), as the model carries it
+    private static readonly double Tc = CarbonDioxideModel.Critical.Temperature.Kelvin;
     private const double Ttriple = 216.592;
-    private const double RhoCrit = 10624.9063;  // mol/m3
+    private static readonly double RhoCrit = CarbonDioxideModel.Critical.MolarDensity.MolesPerCubicMeter; // mol/m3
     private const double MolarMass = 0.0440098; // kg/mol
 
     private static string At(double T, double rho) => string.Create(CultureInfo.InvariantCulture, $"T={T:G9} K, rho={rho:G9} kg/m3");
@@ -271,8 +272,9 @@ public class CarbonDioxideEosTests
     // ------------------------------------------------------------------
     // (c) SolveAtT against CoolProp's QT flash, from the triple point to near Tc
     // ------------------------------------------------------------------
-    // Within ~1 mK of Tc CoolProp's own solve loosens (its densities drift off the dome: 6e-7 at 1 mK, 2e-5 at 49 microK,
-    // see CarbonDioxideParityTests), so the comparison ends 0.5 mK below Tc, with a looser band from 300 K on
+    // Within ~1 mK of Tc SolveAtT's own noise grows (p and g are flat across the narrow dome; CoolProp 6.4's saturation also
+    // drifted off it there, CoolProp 8's superancillary does not), so the comparison ends 0.5 mK below Tc, with a looser band
+    // from 300 K on
     [TestMethod]
     public void SolveAtT_MatchesCoolProp_FromTheTriplePointToNearTc()
     {
@@ -393,15 +395,17 @@ public class CarbonDioxideEosTests
         Assert.IsTrue(worstL < 1e-7, $"rhoL {worstL:E2}");
         Assert.IsTrue(worstV < 1e-7, $"rhoV {worstV:E2}");
 
-        // Clamped outside [Ttriple, Tc], NaN through; at Tc the tables close at the EOS critical point (p_EOS(Tc, rhoc) =
-        // 7377298.37 Pa, 2.2e-7 below the tabulated 7377300 Pa)
+        // Clamped outside [Ttriple, Tc], NaN through; at Tc the tables close at the EOS critical point, CoolProp 8's Tc and pc
+        // (7377298.37 Pa, 2.2e-7 below the 7377300 Pa CoolProp 6.4 tabulated)
         Assert.AreEqual(CarbonDioxideModel.SaturationPressure(Temperature.FromKelvin(Ttriple)).Pascal, CarbonDioxideModel.SaturationPressure(Temperature.FromKelvin(200)).Pascal);
-        Assert.AreEqual(7377298.37, CarbonDioxideModel.SaturationPressure(Temperature.FromKelvin(400)).Pascal, 0.01);
+        Assert.AreEqual(CarbonDioxideModel.Critical.Pressure.Pascal, CarbonDioxideModel.SaturationPressure(Temperature.FromKelvin(400)).Pascal, 1e-6);
         Assert.AreEqual(Tc, CarbonDioxideModel.SaturationTemperature(Pressure.FromPascal(1e7)).Kelvin);
         Assert.AreEqual(Ttriple, CarbonDioxideModel.SaturationTemperature(Pressure.FromPascal(1e5)).Kelvin, 1e-9);
         Assert.IsTrue(double.IsNaN(CarbonDioxideModel.SaturationTemperature(Pressure.FromPascal(double.NaN)).Kelvin));
-        Assert.AreEqual(RhoCrit, CarbonDioxideModel.DewDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-5 * RhoCrit);
-        Assert.AreEqual(RhoCrit, CarbonDioxideModel.BubbleDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-5 * RhoCrit);
+        // (the tables close 2.9e-7 from the critical density CoolProp 8 locates on the EOS - a flat inflection, whose density
+        // double precision fixes only to a few 1e-7)
+        Assert.AreEqual(RhoCrit, CarbonDioxideModel.DewDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-6 * RhoCrit);
+        Assert.AreEqual(RhoCrit, CarbonDioxideModel.BubbleDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-6 * RhoCrit);
     }
 
     // The fast two-phase flashes (ancillary tables) against the exact ones (SolveAtT/SolveAtP), from the triple point to

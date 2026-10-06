@@ -10,28 +10,32 @@ using System.Linq;
 
 namespace TestProject;
 
-// The generated propane model (Fluids/NPropane.cs: Lemmon-JCED-2009 as CoolProp 6.4.2dev has it, on the generic term
-// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.510 ships, through its AbstractState at the same
+// The generated propane model (Fluids/NPropane.cs: Lemmon-JCED-2009 as CoolProp 8.0.0 has it, on the generic term
+// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.518 ships, through its AbstractState at the same
 // (T, rho) - and against itself: the Helmholtz terms, numerical derivatives, the isotherm path against the full
 // evaluation, the saturation solver against CoolProp, the generated ancillary tables, and the fast two-phase flashes
 // against the exact ones. (The term classes on other fluids' coefficients: GenericEosTests.)
 //
 // Propane's dome spans nine decades of pressure, from 0.17 mPa at its triple point (85.5 K), where the saturated
-// liquid's compressibility is 1.5e-11. CoolProp's QT flash does not resolve the saturation pressure there (see
-// NPropaneParityTests), so below 150 K the solver is checked against CoolProp's densities and its PQ flash instead.
+// liquid's compressibility is 1.5e-11. The saturation pressure CoolProp 8's QT flash reports is off the dome there (see
+// NPropaneParityTests), so below 160 K the solver is checked against CoolProp's densities and the pressure its EOS gives
+// its saturated vapour instead.
 //
 // CoolProp is never asked inside the dome at (T, rho), and never exactly at the critical point.
 [TestClass]
 public class NPropaneEosTests
 {
+    // The critical point CoolProp 6.4 tabulated (STATES.critical, also the EOS's reducing state), 9 microK below the EOS's own
     private const double Tc = 369.89;
     private const double Ttriple = 85.525;
     private const double RhoCrit = 5000.000000000001; // mol/m3
     private const double MolarMass = 0.04409562;     // kg/mol
     private const double PcEos = 4251164.634112137;  // Pa, the EOS's own pressure at (Tc, rhoc)
-    // The EOS's own critical point, 9 microK above the tabulated one, where the ancillary tables close (Tools/AncillaryGenerator
-    // finds it as dp/drho = d2p/drho2 = 0), and the EOS's pressure there
-    private const double TcEos = 369.8900089509654, RhoCritEos = 5000.000604489861, PcAtTcEos = 4251165.328013196;
+    // The EOS's own critical point, 9 microK above the tabulated one - CoolProp 8 locates it on the EOS and states it as Tc,
+    // and the model carries it - where the ancillary tables close, and the EOS's pressure there
+    private static readonly double TcEos = NPropaneModel.Critical.Temperature.Kelvin;
+    private static readonly double RhoCritEos = NPropaneModel.Critical.MolarDensity.MolesPerCubicMeter;
+    private static readonly double PcAtTcEos = NPropaneModel.Critical.Pressure.Pascal;
     private const string Fluid = "n-Propane";
 
     private static string At(double T, double rho) => string.Create(CultureInfo.InvariantCulture, $"T={T:G9} K, rho={rho:G9} kg/m3");
@@ -284,17 +288,18 @@ public class NPropaneEosTests
     // ------------------------------------------------------------------
     // (c) SolveAtT against CoolProp, from the triple point to near Tc
     // ------------------------------------------------------------------
-    // From 160 K against CoolProp's QT flash (p, rhoL, rhoV), with a looser band from 360 K on; below 160 K, where
-    // CoolProp's QT pressure is not resolved, against its densities and its PQ flash (the temperature of the pressure
-    // SolveAtT finds) - which below 1 mPa (90 K) converges only to ~1e-7 in T itself. Closer to Tc than ~1 mK CoolProp
-    // reads critical splines (see NPropaneParityTests).
+    // From 160 K against CoolProp's QT flash (p, rhoL, rhoV), with a looser band from 360 K on; below 160 K, where the
+    // saturation pressure CoolProp 8 reports (its superancillary's) is off the dome - 5.7e-4 at the triple point, see
+    // NPropaneParityTests - against its saturated densities, which are on it, and the pressure CoolProp's EOS gives its own
+    // saturated vapour. (CoolProp 6.4's QT pressure carried its liquid's rounding there, and its PQ flash was the reference.)
     [TestMethod]
     public void SolveAtT_MatchesCoolProp_FromTheTriplePointToNearTc()
     {
         var propane = new NPropane();
-        // worst relative deviation of p (or T of CoolProp's PQ flash at our p), rhoL, rhoV: [0] triple point .. 90 K,
-        // [1] 90 .. 160 K, [2] 160 .. 360 K, [3] 360 K .. Tc - 1 mK
-        string[] regions = ["triple point .. 90 K (T of CoolProp's PQ at our p)", "90 .. 160 K (T of CoolProp's PQ at our p)", "160 .. 360 K", "360 K .. Tc - 1 mK"];
+        using var coolProp = new CoolPropAbstractState(Fluid);
+        // worst relative deviation of p, rhoL, rhoV: [0] triple point .. 90 K, [1] 90 .. 160 K, [2] 160 .. 360 K,
+        // [3] 360 K .. Tc - 1 mK
+        string[] regions = ["triple point .. 90 K (p of CoolProp's EOS at its rhoV)", "90 .. 160 K (p of CoolProp's EOS at its rhoV)", "160 .. 360 K", "360 K .. Tc - 1 mK"];
         var worst = new double[4, 3];
         var worstAt = new string[4, 3];
         int failed = 0;
@@ -318,10 +323,15 @@ public class NPropaneEosTests
             int region = T < 90 ? 0 : T < 160 ? 1 : T < 360 ? 2 : 3;
             double rhoL = CoolPropFunctions.PropsSI("Dmolar", "T", T, "Q", 0, Fluid);
             double rhoV = CoolPropFunctions.PropsSI("Dmolar", "T", T, "Q", 1, Fluid);
-            double first = region <= 1
-                ? Math.Abs(PQTemperature(sat.Psat.Pascal) / T - 1)
-                : Math.Abs(sat.Psat.Pascal / CoolPropFunctions.PropsSI("P", "T", T, "Q", 0, Fluid) - 1);
-            double[] err = [first, Math.Abs(sat.RhomolarL.MolesPerCubicMeter / rhoL - 1), Math.Abs(sat.RhomolarV.MolesPerCubicMeter / rhoV - 1)];
+            double p;
+            if (region <= 1)
+            {
+                coolProp.UpdateDmolarT(rhoV, T);
+                p = coolProp.P;
+            }
+            else
+                p = CoolPropFunctions.PropsSI("P", "T", T, "Q", 0, Fluid);
+            double[] err = [Math.Abs(sat.Psat.Pascal / p - 1), Math.Abs(sat.RhomolarL.MolesPerCubicMeter / rhoL - 1), Math.Abs(sat.RhomolarV.MolesPerCubicMeter / rhoV - 1)];
             for (int k = 0; k < 3; k++)
             {
                 if (err[k] > worst[region, k])
@@ -333,26 +343,17 @@ public class NPropaneEosTests
         }
         string[] names = ["p", "rhoL", "rhoV"];
         string summary = string.Join("\n", Enumerable.Range(0, 4).Select(region => $"SolveAtT vs CoolProp, {regions[region]}: "
-            + string.Join(", ", Enumerable.Range(0, 3).Select(k => $"{(region <= 1 && k == 0 ? "T" : names[k])} {worst[region, k]:E2} ({worstAt[region, k]})"))));
+            + string.Join(", ", Enumerable.Range(0, 3).Select(k => $"{names[k]} {worst[region, k]:E2} ({worstAt[region, k]})"))));
         Console.WriteLine(summary);
 
         Assert.AreEqual(0, failed, $"{failed} temperatures did not converge");
         // SolveAtT converges ln(fL/fV) to 1e-10 - it takes the tables' densities when they are that close already - which
         // leaves its densities up to ~1e-10 off
-        double[,] tolerance = { { 3e-7, 2e-10, 2e-10 }, { 1e-10, 2e-10, 2e-10 }, { 2e-9, 2e-10, 2e-10 }, { 2e-9, 3e-6, 3e-6 } };
+        double[,] tolerance = { { 2e-10, 2e-10, 2e-10 }, { 2e-10, 2e-10, 2e-10 }, { 2e-9, 2e-10, 2e-10 }, { 2e-9, 3e-6, 3e-6 } };
         for (int region = 0; region < 4; region++)
         {
             for (int k = 0; k < 3; k++)
                 Assert.IsTrue(worst[region, k] < tolerance[region, k], $"{regions[region]}: {names[k]} {worst[region, k]:E2} at {worstAt[region, k]}\n{summary}");
-        }
-
-        // CoolProp's PQ flash misconverges at isolated inputs: at 94.462 K SolveAtT's 0.004555784863450426 Pa gives T 1.0e-8
-        // off, while the same pressure x (1 -+ 1e-13) gives T to 3e-15 and x (1 -+ 1e-11) to 3e-13 - the consistent
-        // dT/dp. The median of the three is the PQ temperature (1e-12 of p moves T by ~3e-14 of itself).
-        static double PQTemperature(double p)
-        {
-            double[] t = [.. new[] { 1 - 1e-12, 1.0, 1 + 1e-12 }.Select(f => CoolPropFunctions.PropsSI("T", "P", f * p, "Q", 0, Fluid)).Order()];
-            return t[1];
         }
     }
 
@@ -449,8 +450,10 @@ public class NPropaneEosTests
         Assert.AreEqual(TcEos, NPropaneModel.SaturationTemperature(Pressure.FromPascal(1e7)).Kelvin);
         Assert.AreEqual(Ttriple, NPropaneModel.SaturationTemperature(Pressure.FromPascal(1e-5)).Kelvin, 1e-9);
         Assert.IsTrue(double.IsNaN(NPropaneModel.SaturationTemperature(Pressure.FromPascal(double.NaN)).Kelvin));
-        Assert.AreEqual(RhoCritEos, NPropaneModel.DewDensity(Temperature.FromKelvin(TcEos)).MolesPerCubicMeter, 1e-9 * RhoCritEos);
-        Assert.AreEqual(RhoCritEos, NPropaneModel.BubbleDensity(Temperature.FromKelvin(TcEos)).MolesPerCubicMeter, 1e-9 * RhoCritEos);
+        // (to 1e-7: the tables close 4e-8 from the critical density CoolProp 8 locates on the EOS - a flat inflection, whose
+        // density double precision fixes only to ~1e-7)
+        Assert.AreEqual(RhoCritEos, NPropaneModel.DewDensity(Temperature.FromKelvin(TcEos)).MolesPerCubicMeter, 1e-7 * RhoCritEos);
+        Assert.AreEqual(RhoCritEos, NPropaneModel.BubbleDensity(Temperature.FromKelvin(TcEos)).MolesPerCubicMeter, 1e-7 * RhoCritEos);
         SaturationSolver.SatResult atTc = propane.SolveAtT(Temperature.FromKelvin(Tc - 1e-8));
         Assert.AreEqual(atTc.RhomolarL.MolesPerCubicMeter, NPropaneModel.BubbleDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-5 * RhoCrit);
         Assert.AreEqual(atTc.RhomolarV.MolesPerCubicMeter, NPropaneModel.DewDensity(Temperature.FromKelvin(Tc)).MolesPerCubicMeter, 1e-5 * RhoCrit);

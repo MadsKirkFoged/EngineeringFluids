@@ -24,16 +24,16 @@ namespace TestProject;
 //    in single phase only.
 //  - SurfaceTension is 0 exactly on the saturation lines and keeps its previous value in single phase: compared for
 //    0 < q < 1 only.
-//  - UpdatePT between 405.3 and 405.7 K retries a CoolProp failure at 405.3 K and reports that state: those
-//    temperatures are left out of the grid.
 //  - Tsat below the triple-point pressure is the state's own temperature (EngineeringFluids: NaN): not compared there.
 //  - Quality in single phase is an update-dependent sentinel (-1, 10000, ...): any value outside [0, 1] is "single phase".
-// And one CoolProp limitation: in the last 0.5 K below Tc its PQ and QT flashes disagree with each other (the EOS's
-// dome closes near 405.25 K rather than at Tc), and PropsSI can even crash there - so the grid stops 0.5 K below Tc.
+// The grid stops 0.5 K below Tc, where CoolProp 6.4's PQ and QT flashes disagreed with each other and PropsSI could crash
+// (CoolProp 8's agree with Ammonia's exact flashes there, see Saturation_InTheLastHalfKelvinBelowTc_MatchesCoolProp), and the
+// PT grid leaves out 405.3 - 405.7 K, where SharpFluids on CoolProp 6.4 retried a failure at 405.3 K and reported that state.
 [TestClass]
 public class SharpFluidsParityTests
 {
-    private const double Tc = 405.56;
+    // CoolProp 8's Tc, located on the EOS (6.4 tabulated 405.56 K), as the model carries it
+    private static readonly double Tc = AmmoniaModel.Critical.Temperature.Kelvin;
 
     // One state as a system reports it (SI, NaN for "not available")
     private sealed record Snapshot(bool Failed, string Error, double T, double P, double D, double H, double S, double U,
@@ -188,7 +188,7 @@ public class SharpFluidsParityTests
         // SharpFluids: 0 on the saturation lines, stale in single phase
         new("SurfaceTension", s => s.Sigma, 1e-9, 1e-9, s => s.Q is > 0 and < 1),
         // SharpFluids: the state's own temperature below the triple-point pressure
-        new("Tsat", s => s.Tsat, StateTol, 1, s => s.P >= 6091.2231081315085),
+        new("Tsat", s => s.Tsat, StateTol, 1, s => s.P >= AmmoniaModel.TripleLiquid.Pressure.Pascal),
     };
 
     // ------------------------------------------------------------------
@@ -312,25 +312,49 @@ public class SharpFluidsParityTests
             double expected = f.GetSatPressure(EngineeringUnits.Temperature.FromKelvins(t))!.Pascal;
             Assert.AreEqual(expected, a.GetSatPressure(Temperature.FromKelvin(t)).Pascal, 1e-7 * expected, $"psat at {t} K");
         }
-        // Both: above the critical point the critical values
-        Assert.AreEqual(f.GetSatTemperature(EngineeringUnits.Pressure.FromBar(200))!.Kelvins, a.GetSatTemperature(Pressure.FromBar(200)).Kelvin);
-        Assert.AreEqual(f.GetSatPressure(EngineeringUnits.Temperature.FromKelvins(500))!.Pascal, a.GetSatPressure(Temperature.FromKelvin(500)).Pascal);
+        // Both: above the critical point the critical values (SharpFluids' to its 15 significant digits)
+        Assert.AreEqual(f.GetSatTemperature(EngineeringUnits.Pressure.FromBar(200))!.Kelvins, a.GetSatTemperature(Pressure.FromBar(200)).Kelvin, 1e-14 * Tc);
+        Assert.AreEqual(f.GetSatPressure(EngineeringUnits.Temperature.FromKelvins(500))!.Pascal, a.GetSatPressure(Temperature.FromKelvin(500)).Pascal, 1e-14 * a.CriticalPressure.Pascal);
     }
 
     // ------------------------------------------------------------------
     // The SharpFluids behaviour the comparison works around. If one of these starts failing, SharpFluids has
     // changed: remove the matching workaround above.
     // ------------------------------------------------------------------
+    // On CoolProp 6.4 SharpFluids' UpdatePT between 405.3 and 405.7 K retried a CoolProp failure at 405.3 K and reported
+    // that state; on CoolProp 8 there is no failure to retry, and it reports Ammonia's state
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_UpdatePT_Between405_3And405_7K_ReportsA405_3KState()
+    public void UpdatePT_Between405_3And405_7K_MatchesCoolProp()
     {
         var f = new Fluid(FluidList.Ammonia);
         f.UpdatePT(EngineeringUnits.Pressure.FromPascal(2193443.57087332), EngineeringUnits.Temperature.FromKelvins(405.45));
-        Assert.AreEqual(405.3, f.Temperature!.Kelvins, 1e-9);
+        Assert.AreEqual(405.45, f.Temperature!.Kelvins, 1e-12);
 
         var a = new Ammonia();
         a.UpdatePT(Pressure.FromPascal(2193443.57087332), Temperature.FromKelvin(405.45));
         Assert.AreEqual(405.45, a.Temperature.Kelvin, 1e-12);
+        Assert.AreEqual(f.Density!.KilogramPerCubicMeter, a.Density.KilogramPerCubicMeter, 1e-12 * a.Density.KilogramPerCubicMeter);
+        Assert.AreEqual(f.Cp!.JoulePerKilogramKelvin, a.Cp.JoulePerKilogramKelvin, 1e-12 * a.Cp.JoulePerKilogramKelvin);
+    }
+
+    // In the last half kelvin below Tc CoolProp 6.4's PQ and QT flashes disagreed with each other; CoolProp 8's
+    // superancillary flashes agree with each other and with Ammonia's exact ones to 2e-9 in the saturated liquid's density
+    // (10 mK below Tc 2e-10)
+    [TestMethod]
+    public void Saturation_InTheLastHalfKelvinBelowTc_MatchesCoolProp()
+    {
+        foreach (double t in new[] { 405.06, 405.25, 405.4, 405.5, 405.55 })
+        {
+            var qt = new Fluid(FluidList.Ammonia);
+            qt.UpdateXT(0, EngineeringUnits.Temperature.FromKelvins(t));
+            var pq = new Fluid(FluidList.Ammonia);
+            pq.UpdatePX(qt.Pressure!, 0);
+            var a = new Ammonia();
+            a.UpdateXTExact(0, Temperature.FromKelvin(t));
+            Assert.AreEqual(t, pq.Temperature!.Kelvins, 1e-10, $"CoolProp's PQ(its QT p) at {t} K");
+            Assert.AreEqual(qt.Pressure!.Pascal, a.Pressure.Pascal, 1e-12 * a.Pressure.Pascal, $"p at {t} K");
+            Assert.AreEqual(qt.Density!.KilogramPerCubicMeter, a.Density.KilogramPerCubicMeter, 5e-9 * a.Density.KilogramPerCubicMeter, $"rhoL at {t} K");
+        }
     }
 
     [TestMethod]
@@ -359,35 +383,38 @@ public class SharpFluidsParityTests
         Assert.IsTrue(a.SoundSpeed.MeterPerSecond > 1000);
     }
 
-    // CoolProp's Ammonia has no melting line, so its PT flash checks liquid against Tmin - the triple point, 195.495 K,
-    // with 1 mK tolerance - between the triple-point and critical pressures, and below the triple-point pressure accepts
-    // only vapor above the triple point; above Pc it checks nothing. Ammonia does the same (the generic rule R134a
-    // brought in; before, it returned states down to 190 K). A phase hint skips the check, as before.
+    // CoolProp's Ammonia has no melting line. Below the triple-point pressure (6055.8 Pa on CoolProp 8's EOS dome) its PT
+    // flash accepts only vapor above the triple point, 195.495 K; above Pc it checks nothing. Between the two CoolProp 6.4
+    // checked liquid against Tmin, the triple point, with 1 mK tolerance - and so does Ammonia (the generic rule R134a
+    // brought in; before, it returned states down to 190 K) - but CoolProp 8's superancillary phase determination, which
+    // it takes there, skips that check (its ancillary one still makes it), and returns liquid at 190 K and 1 bar. A phase
+    // hint skips the check, as before, and gives CoolProp 8's state.
     [TestMethod]
-    public void UpdatePT_BelowTheTriplePoint_IsRejectedLikeCoolProp()
+    public void KnownCoolPropDefect_UpdatePT_BelowTheTriplePoint_LiquidIsAccepted()
     {
-        foreach (var (p, t, rejected) in new[]
+        foreach (var (p, t, coolProp, rejected) in new[]
         {
-            (5000.0, 190.0, true), (5000.0, 195.0, true), (5000.0, 195.6, false), (6000.0, 195.495, true), (1e5, 190.0, true),
-            (1e5, 195.0, true), (1e5, 195.494, false), (1e6, 190.0, true), (1.2e7, 190.0, false),
+            (5000.0, 190.0, true, true), (5000.0, 195.0, true, true), (5000.0, 195.6, false, false), (6000.0, 195.495, true, true),
+            (1e5, 190.0, false, true), (1e5, 195.0, false, true), (1e5, 195.494, false, false), (1e6, 190.0, false, true),
+            (1.2e7, 190.0, false, false),
         })
         {
             var f = new Fluid(FluidList.Ammonia);
             f.UpdatePT(EngineeringUnits.Pressure.FromPascal(p), EngineeringUnits.Temperature.FromKelvins(t));
-            Assert.AreEqual(rejected, f.FailState, $"SharpFluids at {p} Pa, {t} K");
+            Assert.AreEqual(coolProp, f.FailState, $"SharpFluids at {p} Pa, {t} K");
 
             var a = new Ammonia();
             bool threw = false;
             try { a.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(t)); }
             catch (InvalidOperationException) { threw = true; }
             Assert.AreEqual(rejected, threw, $"Ammonia at {p} Pa, {t} K");
-            if (!rejected)
+            if (!f.FailState)
+            {
+                if (threw)
+                    a.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(t), Phases.Liquid);
                 Assert.AreEqual(f.Density!.KilogramPerCubicMeter, a.Density.KilogramPerCubicMeter, 1e-9 * a.Density.KilogramPerCubicMeter, $"{p} Pa, {t} K");
+            }
         }
-
-        var hinted = new Ammonia();
-        hinted.UpdatePT(Pressure.FromPascal(1e6), Temperature.FromKelvin(190), Phases.Liquid);
-        Assert.IsTrue(hinted.Density.KilogramPerCubicMeter > 700);
     }
 
     [TestMethod]

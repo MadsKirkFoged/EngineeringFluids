@@ -160,8 +160,9 @@ public class WaterPropertyTests
     {
         var cases = Enumerable.Range(0, 40).Select(i => 273.16 + i * (646.0 - 273.16) / 39)
             .SelectMany(t => new[] { 0.0, 1.0 }.Select(q => (t, q, expected: CoolProp.PropsSI("A", "T", t, "Q", q, "Water")))).ToList();
-        // CoolProp 6.4.2dev: 1402.2720536132958 m/s for the saturated liquid at 273.16 K
-        Assert.AreEqual(1402.2720536132958, cases[0].expected, 1e-10);
+        // CoolProp 8.0.0: 1402.2720536127722 m/s for the saturated liquid at 273.16 K (6.4.2dev: 1402.2720536132958, 3.7e-13
+        // higher - the saturated density of its Maxwell solve against 8.0's superancillary)
+        Assert.AreEqual(1402.2720536127722, cases[0].expected, 1e-10);
 
         foreach (var (t, q, expected) in cases)
         {

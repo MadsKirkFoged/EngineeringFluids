@@ -8,7 +8,7 @@ using System.Linq;
 
 namespace TestProject;
 
-// R134a (Tillner-Roth and Baehr, CoolProp 6.4.2dev) against SharpFluids, through FluidParityTests. Besides the phase
+// R134a (Tillner-Roth and Baehr, CoolProp 8.0.0) against SharpFluids, through FluidParityTests. Besides the phase
 // regions it has three of its own, for the refrigeration cycles PlantSolver models with it:
 //  - Refrigeration: two-phase at -40 .. +70 C saturation, q = 0, 0.25, 0.5, 0.75, 1 - evaporator and condenser states
 //    (UpdatePX, UpdateXT, UpdatePH, ...);
@@ -16,33 +16,29 @@ namespace TestProject;
 //    discharge);
 //  - Subcooled: liquid 2 - 20 K below saturation at those pressures (condenser outlet, expansion valve inlet).
 //
-// R134a's own SharpFluids/CoolProp behaviour, each pinned by a KnownSharpFluidsBehaviour_R134a_* test below:
-//  - From 371.568 K (3.85 MPa) to Tc CoolProp's saturation does not solve the dome: R134a.json has critical-region
-//    splines, and above their T_min the QT flash reads the densities off them (rhoV up to 6% off the EOS's dome, p up to
-//    9e-4 off); the PQ flash goes astray there too, near Pc it throws (GetSatTemperature at 0.9999 Pc), and through
-//    PropsSI it crashes the process from ~4.05 MPa. So the two-phase reference states stop at 371.5 K and 3.8 MPa, the
-//    single-phase grid jumps from 3.8 MPa to above Pc, and GetSatTemperature/GetSatPressure are compared up to there.
-//    R134a solves the EOS's own dome right up to Tc (R134aEosTests).
-//  - TS and HS of a liquid fix its pressure only through s ((dp/ds)_T = -1/(dv/dT)_p; R134a's cold liquid at a few kPa
-//    turns 1e-10 of s into 3e-5 of p), and SharpFluids' TS flash converges s to ~1.5e-10 only: there p and Tsat are
-//    compared within 5e-10 x the state's own conditioning.
-//  - At 4.2 MPa and 376 K, near the critical point, SharpFluids' PT answer reports the pressure, enthalpy and cp of a
-//    density 4e-9 off the one it reports: that one PT state is left out.
-//  - CoolProp's tabulated critical point (374.21 K, 5017.053 mol/m3, 4059280 Pa) is not Tillner-Roth's own: that is
-//    1.97 mK hotter (374.211967 K), and at 374.21 K the dome is still 0.7% wide. R134a keeps CoolProp's Tc for every
-//    decision (as CoolProp does); its ancillary tables close at the EOS's own critical point (R134aEosTests).
-//  - R134a has no melting line in CoolProp, whose PT flash then checks liquid against Tmin, the triple point (between
-//    the triple-point and critical pressures; below the triple-point pressure only vapor above the triple point exists).
-//    R134a does the same.
+// R134a's own SharpFluids/CoolProp behaviour, each pinned by a Known* test below:
+//  - At 4.2 MPa and 376 K, near the critical point, SharpFluids' PT, PH and PS answers report the pressure, enthalpy
+//    and cp of a density ~1e-7 off the one they report: that one state is left out of those flashes.
+//  - R134a has no melting line in CoolProp. CoolProp 8's PT flash accepts its liquid below Tmin, the triple point,
+//    between the triple-point and critical pressures (its superancillary phase determination skips the check its
+//    ancillary one makes, and CoolProp 6.4 made); R134a rejects it there, as 6.4 did. Below the triple-point pressure
+//    both accept only vapor above the triple point.
+// What CoolProp 6.4 did and 8 no longer does: it stated Tillner-Roth's critical point as 374.21 K (the EOS's own is
+// 1.97 mK hotter, where CoolProp 8 locates it); from 371.568 K up its QT flash read critical-region splines instead of
+// solving the dome, its PQ flash went astray (and crashed through PropsSI) above ~3.9 MPa; its TS flash converged a
+// liquid's entropy to ~1e-10 only, a pressure 1e-5 off. CoolProp 8 solves the dome up to the critical point - see the
+// *_MatchesCoolProp tests below - and the reference states now reach 374.1 K and 4.05 MPa.
 [TestClass]
 public sealed class R134aParityTests : FluidParityTests<R134aParityTests>, IFluidParity
 {
-    private const double Tc = 374.21;
-    private const double Pc = 4059280.0;
-    private const double Ttriple = 169.85;
-    private const double Ptriple = 389.5637885619895;
+    // CoolProp 8's constants, as the model carries them: Tillner-Roth's critical point located on the EOS (374.2119665849513
+    // K, 4059276.37 Pa, 5017.4956 mol/m3; CoolProp 6.4 tabulated 374.21 K, 4059280 Pa, 5017.053 mol/m3) and the triple point
+    private static readonly double Tc = R134aModel.Critical.Temperature.Kelvin;
+    private static readonly double Pc = R134aModel.Critical.Pressure.Pascal;
+    private static readonly double Ttriple = R134aModel.TripleLiquid.Temperature.Kelvin;
+    private static readonly double Ptriple = R134aModel.TripleLiquid.Pressure.Pascal;
 
-    // CoolProp's critical-region splines take over its saturation from here (R134a.json, critical_region_splines.T_min)
+    // CoolProp 6.4's critical-region splines took over its saturation from here (R134a.json, critical_region_splines.T_min)
     internal const double SplinesTmin = 371.5679279482294;
 
     public static FluidParityDefinition Definition { get; } = new()
@@ -55,53 +51,31 @@ public sealed class R134aParityTests : FluidParityTests<R134aParityTests>, IFlui
         Ptriple = Ptriple,
         Tc = Tc,
         Pc = Pc,
-        RhoCrit = 511.9, // 5017.053 mol/m3 * 0.102032 kg/mol
+        RhoCrit = R134aModel.Critical.MolarDensity.MolesPerCubicMeter * R134aModel.MolarMass.KilogramPerMole, // 512.0 kg/m3
         Tmax = 455,
         Pmax = 7e7,
         MolarMass = 0.102032,
 
-        // 169.855 K is 5 mK above the triple point (RangeEdge). No pressure between 3.8 MPa and Pc: there CoolProp's PQ
-        // flash - which its PT, PH and PS flashes and the reference states' dome distance call - is off the dome or fails
+        // 169.855 K is 5 mK above the triple point (RangeEdge)
         GridTemperatures =
         [
             169.855, 175, 190, 210, 233.15, 250, 263.15, 273.15, 283.15, 293.15, 303.15, 313.15, 323.15, 333.15, 343.15,
             353.15, 363.15, 370, 373, 374, 374.5, 376, 380, 390, 400, 420, 440, 455,
         ],
-        GridPressures = [1e3, 1e4, 5e4, 1e5, 2e5, 3e5, 5e5, 8e5, 1e6, 1.5e6, 2e6, 2.5e6, 3e6, 3.5e6, 3.8e6, 4.2e6, 5e6, 6e6, 8e6, 1e7, 2e7, 4e7, 7e7],
+        GridPressures = [1e3, 1e4, 5e4, 1e5, 2e5, 3e5, 5e5, 8e5, 1e6, 1.5e6, 2e6, 2.5e6, 3e6, 3.5e6, 3.8e6, 4e6, 4.2e6, 5e6, 6e6, 8e6, 1e7, 2e7, 4e7, 7e7],
 
-        // From just above the triple point to 3.8 MPa and 371.5 K: below CoolProp's critical-region splines
-        SaturationPressures = Enumerable.Range(0, 20).Select(i => Math.Exp(Math.Log(400) + i * (Math.Log(3.8e6) - Math.Log(400)) / 19)).ToArray(),
-        SaturationTemperatures = [Ttriple, 175, 190, 210, 233.15, 253.15, 273.15, 293.15, 313.15, 333.15, 343.15, 353.15, 363.15, 370, 371, 371.5],
-        SaturationCheckTmax = 371.5,
-        SaturationCheckPmax = 3.8e6,
+        // From just above the triple point to 4.05 MPa and 374.1 K (CoolProp 6.4's critical-region splines stopped them at
+        // 3.8 MPa and 371.5 K)
+        SaturationPressures = Enumerable.Range(0, 20).Select(i => Math.Exp(Math.Log(400) + i * (Math.Log(3.8e6) - Math.Log(400)) / 19))
+            .Concat([3.9e6, 4e6, 4.05e6]).ToArray(),
+        SaturationTemperatures = [Ttriple, 175, 190, 210, 233.15, 253.15, 273.15, 293.15, 313.15, 333.15, 343.15, 353.15, 363.15, 370, 371, 371.5, 373, 374, 374.1],
 
         ExtraStates = RefrigerationStates().Concat(SuperheatedStates()).Concat(SubcooledStates()).ToArray(),
 
-        // SharpFluids' PT answer at 4.2 MPa and 376 K, near the critical point, carries the pressure, enthalpy and cp of a
-        // density 4e-9 off the one it reports (KnownSharpFluidsBehaviour_R134a_UpdatePT_NearTheCriticalPoint_...)
-        Excluded = (flash, s) => flash == "PT" && s.T == 376 && s.P == 4.2e6,
-
-        // TS and HS of a liquid fix its pressure only through s, and SharpFluids converges s to ~1.5e-10 only
-        // (KnownSharpFluidsBehaviour_R134a_UpdateTS_Liquid_ConvergesEntropyTo1e10): there p - and Tsat(p) - are
-        // compared within that s resolution times the state's own conditioning
-        Tolerance = (flash, s, check) => flash is "TS" or "HS" && s.LiquidLike && check is "Pressure" or "Tsat"
-            ? StateTol + SharpFluidsEntropyResolution * LiquidPressureConditioning(s)
-            : null,
+        // SharpFluids' PT, PH and PS answers at 4.2 MPa and 376 K, near the critical point, carry the pressure, enthalpy and
+        // cp of a density ~1e-7 off the one they report (KnownSharpFluidsBehaviour_R134a_NearTheCriticalPoint_...)
+        Excluded = (flash, s) => flash is "PT" or "PH" or "PH(fast)" or "PS" or "PS(fast)" && s.T == 376 && s.P == 4.2e6,
     };
-
-    // How closely SharpFluids' TS flash converges the entropy of a liquid (measured: 1.45e-10 at 201.8 K), with a margin
-    private const double SharpFluidsEntropyResolution = 5e-10;
-
-    // kappa = |(s/p) (dp/ds)_T| of the liquid at the reference state - how much a relative error in s moves p (R134a's
-    // liquid: 1e4 at -40 C, 3e5 near the triple point) - by central differences in density on R134a's EOS
-    private static double LiquidPressureConditioning(FluidParityState s)
-    {
-        double step = 1e-6 * s.D;
-        var a = new R134a { Temperature = Temperature.FromKelvin(s.T), Density = Density.FromKilogramPerCubicMeter(s.D - step) };
-        var b = new R134a { Temperature = Temperature.FromKelvin(s.T), Density = Density.FromKilogramPerCubicMeter(s.D + step) };
-        double dpds = (b.Pressure.Pascal - a.Pressure.Pascal) / (b.Entropy.JoulePerKilogramKelvin - a.Entropy.JoulePerKilogramKelvin);
-        return Math.Abs(s.S / s.P * dpds);
-    }
 
     private static IEnumerable<ExtraState> RefrigerationStates()
     {
@@ -131,77 +105,68 @@ public sealed class R134aParityTests : FluidParityTests<R134aParityTests>, IFlui
     // R134a's SharpFluids behaviour the comparison relies on. If one of these starts failing, SharpFluids has changed.
     // ------------------------------------------------------------------
 
-    // Above the critical-region splines' T_min (371.568 K) CoolProp's QT flash reads rhoL and rhoV off the splines of
-    // R134a.json and reports the mean of the EOS pressures there: at 373 K its "saturated vapor" is 5% too dense and
-    // its two densities are 1e-3 apart in EOS pressure - no phase equilibrium. R134a solves the dome; 1.5 K lower, below
-    // T_min, the two agree.
+    // CoolProp 6.4's QT flash read rhoL and rhoV off the critical-region splines of R134a.json from 371.568 K up (at 373 K
+    // its "saturated vapor" was 5% too dense, its two densities 1e-3 apart in EOS pressure). CoolProp 8's superancillary
+    // solves the dome up to the critical point, and R134a's exact flash agrees with it to 1e-9 0.01 K below Tc.
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_R134a_UpdateXT_AboveTheCriticalSplinesTmin_ReadsTheSplines()
+    public void UpdateXT_UpToTheCriticalPoint_MatchesCoolProp()
     {
-        Snapshot l = RunSharpFluids(f => f.UpdateXT(0, EngineeringUnits.Temperature.FromKelvins(373)));
-        Snapshot v = RunSharpFluids(f => f.UpdateXT(1, EngineeringUnits.Temperature.FromKelvins(373)));
-        double pL = new R134a { Temperature = Temperature.FromKelvin(373), Density = Density.FromKilogramPerCubicMeter(l.D) }.Pressure.Pascal;
-        double pV = new R134a { Temperature = Temperature.FromKelvin(373), Density = Density.FromKilogramPerCubicMeter(v.D) }.Pressure.Pascal;
-        Assert.IsTrue(Math.Abs(pL / pV - 1) > 5e-4, $"p(rhoL) {pL} vs p(rhoV) {pV}");
-        Assert.AreEqual(0.5 * (pL + pV), v.P, 1e-6 * v.P);
-
-        Snapshot exact = RunEngineeringFluids(e => e.UpdateXTExact(1, Temperature.FromKelvin(373)));
-        Assert.IsTrue(v.D / exact.D - 1 > 0.04, $"rhoV CoolProp {v.D} vs {exact.D}");
-        Assert.IsTrue(Math.Abs(v.P / exact.P - 1) > 5e-4, $"p CoolProp {v.P} vs {exact.P}");
-
-        Snapshot below = RunSharpFluids(f => f.UpdateXT(1, EngineeringUnits.Temperature.FromKelvins(371.5)));
-        Snapshot belowExact = RunEngineeringFluids(e => e.UpdateXTExact(1, Temperature.FromKelvin(371.5)));
-        Assert.AreEqual(belowExact.D, below.D, 1e-8 * below.D);
-        Assert.AreEqual(belowExact.P, below.P, 1e-8 * below.P);
-    }
-
-    // CoolProp's PQ flash goes astray in the same band: at 3.9 MPa it returns a temperature whose saturation pressure is
-    // 3.9e-4 higher, at 4.05 MPa a "saturated liquid" of 458 kg/m3 (the dome's is 571), and at 0.9999 Pc it throws (through
-    // PropsSI it crashes the process). R134a solves the dome at every pressure below the EOS's own saturation pressure at
-    // Tc (4059111 Pa).
-    [TestMethod]
-    public void KnownSharpFluidsBehaviour_R134a_UpdatePX_AboveTheCriticalSplinesTmin_MissesTheDome()
-    {
-        var f = new Fluid(FluidList.R134a);
-        double t = f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(3.9e6))!.Kelvins;
-        Assert.IsTrue(f.GetSatPressure(EngineeringUnits.Temperature.FromKelvins(t))!.Pascal / 3.9e6 - 1 > 3e-4, $"T={t}");
-
-        Snapshot l = RunSharpFluids(g => g.UpdatePX(EngineeringUnits.Pressure.FromPascal(4.05e6), 0));
-        Snapshot exact = RunEngineeringFluids(e => e.UpdatePXExact(Pressure.FromPascal(4.05e6), 0));
-        Assert.IsTrue(exact.D / l.D - 1 > 0.2, $"rhoL CoolProp {l.D} vs {exact.D}");
-        Assert.ThrowsException<ApplicationException>(() => f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(0.9999 * Pc)));
-
-        var r = new R134a();
-        foreach (double p in new[] { 3.9e6, 4.05e6, 0.9999 * Pc, 4.0591e6 })
+        foreach (double t in new[] { 371.5, 373, 374, 374.2 })
         {
-            Temperature tsat = r.GetSatTemperature(Pressure.FromPascal(p));
-            Assert.AreEqual(p, r.GetSatPressure(tsat).Pascal, 5e-9 * p, $"{p} Pa");
+            foreach (double q in new[] { 0.0, 1.0 })
+            {
+                Snapshot sf = RunSharpFluids(f => f.UpdateXT(q, EngineeringUnits.Temperature.FromKelvins(t)));
+                Snapshot ef = RunEngineeringFluids(e => e.UpdateXTExact(q, Temperature.FromKelvin(t)));
+                Assert.AreEqual(sf.D, ef.D, 1e-9 * sf.D, $"{t} K, q = {q}");
+                Assert.AreEqual(sf.P, ef.P, 1e-12 * sf.P, $"{t} K, q = {q}");
+            }
         }
     }
 
-    // TS of a liquid fixes its pressure only through s ((dp/ds)_T = -1/(dv/dT)_p), and SharpFluids' TS flash converges
-    // s to ~1e-10 only: at the saturated liquid at 7.2 kPa (201.8 K) its answer misses the input entropy by 1.45e-10 and
-    // lands 1e-5 below the saturation pressure, a superheated liquid. R134a hits s to 1e-15 and gives the saturated
-    // liquid. (The parity tests compare such pressures within 5e-10 x the state's conditioning.)
+    // CoolProp 6.4's PQ flash went astray above ~3.9 MPa (a temperature whose saturation pressure was 3.9e-4 higher, a
+    // "saturated liquid" of 458 kg/m3 at 4.05 MPa) and threw at 0.9999 Pc. CoolProp 8's agrees with R134a's dome up to
+    // 4.0592 MPa, 2e-5 below Pc: Tsat to 5e-12 (1.3e-12 at 0.9999 Pc), the saturated liquid's density to 1e-8.
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_R134a_UpdateTS_Liquid_ConvergesEntropyTo1e10()
+    public void UpdatePX_UpToPc_MatchesCoolProp()
+    {
+        var f = new Fluid(FluidList.R134a);
+        var r = new R134a();
+        foreach (double p in new[] { 3.9e6, 4.05e6, 0.9999 * Pc, 4.0591e6, 4.0592e6 })
+        {
+            Temperature tsat = r.GetSatTemperature(Pressure.FromPascal(p));
+            Assert.AreEqual(f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(p))!.Kelvins, tsat.Kelvin, 5e-12 * tsat.Kelvin, $"Tsat at {p} Pa");
+            Assert.AreEqual(p, r.GetSatPressure(tsat).Pascal, 5e-9 * p, $"{p} Pa");
+
+            Snapshot l = RunSharpFluids(g => g.UpdatePX(EngineeringUnits.Pressure.FromPascal(p), 0));
+            Snapshot exact = RunEngineeringFluids(e => e.UpdatePXExact(Pressure.FromPascal(p), 0));
+            Assert.AreEqual(l.D, exact.D, 1e-8 * l.D, $"rhoL at {p} Pa");
+        }
+    }
+
+    // CoolProp 6.4's TS flash converged a liquid's entropy to ~1e-10 only, which at R134a's saturated liquid at 7.2 kPa
+    // (201.8 K) landed 1e-5 below the saturation pressure ((dp/ds)_T = -1/(dv/dT)_p turns 1e-10 of s into 3e-5 of p
+    // there). CoolProp 8's meets s and the pressure to rounding, and so does R134a.
+    [TestMethod]
+    public void UpdateTS_Liquid_MatchesCoolProp()
     {
         Snapshot sat = RunSharpFluids(f => f.UpdatePX(EngineeringUnits.Pressure.FromPascal(7214.11789), 0));
         Snapshot ts = RunSharpFluids(f => f.UpdateTS(EngineeringUnits.Temperature.FromKelvins(sat.T), EngineeringUnits.SpecificEntropy.FromJoulePerKilogramKelvin(sat.S)));
-        Assert.IsTrue(Math.Abs(ts.S / sat.S - 1) > 1e-10, $"s {ts.S} vs {sat.S}");
-        Assert.IsTrue(sat.P / ts.P - 1 > 5e-6, $"p {ts.P} vs {sat.P}");
-
         Snapshot ef = RunEngineeringFluids(e => e.UpdateTS(Temperature.FromKelvin(sat.T), SpecificEntropy.FromJoulePerKilogramKelvin(sat.S)));
-        Assert.AreEqual(sat.S, ef.S, 1e-14 * sat.S);
-        Assert.AreEqual(sat.P, ef.P, 1e-8 * sat.P);
-        Assert.AreEqual(0.0, ef.Q, 1e-9);
+        foreach (Snapshot s in new[] { ts, ef })
+        {
+            Assert.AreEqual(sat.S, s.S, 1e-14 * sat.S);
+            Assert.AreEqual(sat.P, s.P, 1e-8 * sat.P);
+            Assert.AreEqual(0.0, s.Q, 1e-9);
+        }
     }
 
     // Near the critical point SharpFluids' PT answer reports the density of one iterate and the pressure, enthalpy and cp
-    // of another: at 4.2 MPa and 376 K its pressure misses the input by 5e-9 and its cp is 8.5e-6 off CoolProp's own
-    // AbstractState at its reported (T, rho) - which R134a matches to 1e-10
+    // of another: at 4.2 MPa and 376 K its pressure misses the input by 4.5e-9 and its cp is 7.7e-6 off CoolProp's own
+    // AbstractState at its reported (T, rho) - which R134a matches to 1e-10. Its PH and PS flashes at the enthalpy and
+    // entropy of that state do the same: a pressure 4.5e-9 off its input, a cp 7.7e-6 off its AbstractState at its (T,
+    // rho) - which R134a's PH flash matches at the state that has the input enthalpy.
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_R134a_UpdatePT_NearTheCriticalPoint_ReportsAnotherDensitysProperties()
+    public void KnownSharpFluidsBehaviour_R134a_NearTheCriticalPoint_ReportsAnotherDensitysProperties()
     {
         Snapshot sf = RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(4.2e6), EngineeringUnits.Temperature.FromKelvins(376)));
         using var cp = new CoolPropAbstractState("R134a");
@@ -213,25 +178,40 @@ public sealed class R134aParityTests : FluidParityTests<R134aParityTests>, IFlui
         Snapshot ef = RunEngineeringFluids(e => e.UpdatePT(Pressure.FromPascal(4.2e6), Temperature.FromKelvin(376)));
         Assert.AreEqual(sf.D, ef.D, 1e-12 * sf.D);
         Assert.AreEqual(cp.Cpmass, ef.Cp, 1e-10 * cp.Cpmass);
+
+        Snapshot ph = RunSharpFluids(f => f.UpdatePH(EngineeringUnits.Pressure.FromPascal(4.2e6), EngineeringUnits.SpecificEnergy.FromJoulePerKilogram(sf.H)));
+        cp.UpdateDmolarT(ph.D / 0.102032, ph.T);
+        Assert.IsTrue(Math.Abs(ph.P / 4.2e6 - 1) > 1e-9, $"PH p={ph.P}");
+        Assert.IsTrue(Math.Abs(ph.Cp / cp.Cpmass - 1) > 5e-6, $"PH cp {ph.Cp} vs {cp.Cpmass}");
+        Snapshot efPh = RunEngineeringFluids(e => e.UpdatePHExact(Pressure.FromPascal(4.2e6), Enthalpy.FromJoulePerKilogram(sf.H)));
+        Assert.AreEqual(sf.H, efPh.H, 1e-10 * sf.H); // (R134a's PH meets h to 2e-11 here, where cp is 36 kJ/kg/K)
+        cp.UpdateDmolarT(efPh.D / 0.102032, efPh.T);
+        Assert.AreEqual(cp.Cpmass, efPh.Cp, 1e-10 * cp.Cpmass);
+
+        Snapshot ps = RunSharpFluids(f => f.UpdatePS(EngineeringUnits.Pressure.FromPascal(4.2e6), EngineeringUnits.SpecificEntropy.FromJoulePerKilogramKelvin(sf.S)));
+        cp.UpdateDmolarT(ps.D / 0.102032, ps.T);
+        Assert.IsTrue(Math.Abs(ps.Cp / cp.Cpmass - 1) > 5e-6, $"PS cp {ps.Cp} vs {cp.Cpmass}");
     }
 
     // Without a melting line CoolProp's PT flash checks liquid against Tmin - the triple point, 1 mK tolerance - between
-    // the triple-point and critical pressures, and below the triple-point pressure accepts only vapor above the triple
-    // point; above Pc it checks nothing. R134a does the same.
+    // the triple-point and critical pressures in its ancillary phase determination (CoolProp 6.4 always did), but CoolProp
+    // 8's superancillary one, which it takes there, does not: it returns liquid at 165 K and 1 bar, 5 K below the triple
+    // point. R134a keeps rejecting it. Below the triple-point pressure both accept only vapor above the triple point;
+    // above Pc neither checks anything.
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_R134a_UpdatePT_RejectsStatesBelowTmin()
+    public void KnownCoolPropDefect_R134a_UpdatePT_AcceptsLiquidBelowTmin()
     {
-        foreach (var (p, t, rejected) in new[]
+        foreach (var (p, t, coolProp, rejected) in new[]
         {
-            (1e5, 165.0, true), (1e5, 169.848, true), (1e5, 169.8495, false), (300.0, 169.85, true), (389.5, 169.85, true),
-            (300.0, 169.86, false), (1e7, 165.0, false),
+            (1e5, 165.0, false, true), (1e5, 169.848, false, true), (1e5, 169.8495, false, false), (300.0, 169.85, true, true),
+            (389.5, 169.85, true, true), (300.0, 169.86, false, false), (1e7, 165.0, false, false),
         })
         {
             Snapshot sf = RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(p), EngineeringUnits.Temperature.FromKelvins(t)));
             Snapshot ef = RunEngineeringFluids(e => e.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(t)));
-            Assert.AreEqual(rejected, sf.Failed, $"SharpFluids at {p} Pa, {t} K");
+            Assert.AreEqual(coolProp, sf.Failed, $"SharpFluids at {p} Pa, {t} K");
             Assert.AreEqual(rejected, ef.Failed, $"R134a at {p} Pa, {t} K");
-            if (!rejected)
+            if (!sf.Failed && !ef.Failed)
             {
                 Assert.AreEqual(sf.D, ef.D, StateTol * sf.D, $"{p} Pa, {t} K");
                 Assert.AreEqual(sf.Phase, ef.Phase, $"{p} Pa, {t} K");

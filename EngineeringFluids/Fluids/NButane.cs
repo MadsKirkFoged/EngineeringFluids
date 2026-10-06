@@ -88,7 +88,7 @@ public readonly struct NButaneModel : IHelmholtzModel<NButaneModel>
     private static readonly MeltingLine Melting = new(MeltingLine.Form.PolynomialInTr,
         new MeltingLine.Part(T_0: 134.895, p_0: 0.653, T_min: 134.895, T_max: 163.9, a: [558558236.4], t: [2.206]));
 
-    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureBetween(p, TripleLiquidPoint.Pressure, CriticalPoint.Pressure);
+    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureFrom(p, TripleLiquidPoint.Pressure);
 
     // ---------------------------
     // Equation of state

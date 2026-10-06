@@ -88,7 +88,7 @@ public readonly struct IsoButaneModel : IHelmholtzModel<IsoButaneModel>
     private static readonly MeltingLine Melting = new(MeltingLine.Form.PolynomialInTr,
         new MeltingLine.Part(T_0: 113.73, p_0: 0.0219, T_min: 113.73, T_max: 127, a: [1953637130.9], t: [6.12]));
 
-    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureBetween(p, TripleLiquidPoint.Pressure, CriticalPoint.Pressure);
+    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureFrom(p, TripleLiquidPoint.Pressure);
 
     // ---------------------------
     // Equation of state

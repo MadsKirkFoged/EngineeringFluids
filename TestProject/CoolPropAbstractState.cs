@@ -3,14 +3,14 @@ using System.Runtime.InteropServices;
 
 namespace TestProject;
 
-// CoolProp 6.4.2dev's PropsSI, straight into the CoolProp64 library of the SharpFluids package
+// CoolProp 8.0.0's PropsSI, straight into the CoolProp64 library of the SharpFluids package
 internal static class CoolPropFunctions
 {
     [DllImport("CoolProp64", EntryPoint = "CSharp_PropsSI")]
     public static extern double PropsSI(string output, string name1, double value1, string name2, double value2, string fluid);
 }
 
-// CoolProp 6.4.2dev's AbstractState, called straight into the CoolProp64 library of the SharpFluids package: SharpFluids'
+// CoolProp 8.0.0's AbstractState, called straight into the CoolProp64 library of the SharpFluids package: SharpFluids'
 // AbstractState wrapper creates and updates the state (it turns CoolProp errors into exceptions), and the values its
 // wrapper does not expose - the Helmholtz energy and its derivatives, the melting line - are read through the library's
 // own exports. Never update it at the critical point itself, and never ask a phase of a (D, H) or (D, S) state: both

@@ -10,8 +10,8 @@ using System.Linq;
 
 namespace TestProject;
 
-// The generated n-butane model (Fluids/NButane.cs: Buecker-Wagner 2006 as CoolProp 6.4.2dev has it, on the generic term
-// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.510 ships, through its AbstractState at the same
+// The generated n-butane model (Fluids/NButane.cs: Buecker-Wagner 2006 as CoolProp 8.0.0 has it, on the generic term
+// classes) against CoolProp - the CoolProp64 library SharpFluids 3.0.518 ships, through its AbstractState at the same
 // (T, rho) - and against itself: the Helmholtz terms, numerical derivatives, the isotherm path against the full
 // evaluation, the saturation solver against CoolProp's QT flash, the generated ancillary tables, and the fast two-phase
 // flashes against the exact ones. (The term classes and MeltingLine on the same coefficients: GenericEosTests.)
@@ -21,9 +21,10 @@ namespace TestProject;
 [TestClass]
 public class NButaneEosTests
 {
-    private const double Tc = 425.125;
+    // CoolProp 8's critical point, located on the EOS (6.4 tabulated 425.125 K, 3796000 Pa), as the model carries it
+    private static readonly double Tc = NButaneModel.Critical.Temperature.Kelvin;
     private const double Ttriple = 134.895;
-    private const double RhoCrit = 3922.769612987809; // mol/m3
+    private static readonly double RhoCrit = NButaneModel.Critical.MolarDensity.MolesPerCubicMeter; // mol/m3
     private const double MolarMass = 0.0581222;       // kg/mol
     private const string CoolPropName = "n-Butane";
 
@@ -337,7 +338,11 @@ public class NButaneEosTests
         var butane = new NButane();
         double closest = double.NaN;
         double prevL = 0, prevV = double.MaxValue;
-        foreach (double gap in new[] { 1e-1, 1e-2, 1e-3, 3e-4, 1e-4, 3e-5, 1e-5, 3e-6, 1e-6 })
+        // Down to 3 microK: 1 microK below Tc SolveAtT is at its noise floor - between temperatures 1e-10 K apart its densities
+        // scatter by 5e-5 rms (1.8e-4 at worst; every fluid alike) - while the tables follow the dome's square-root law there
+        // and agree with CoolProp 8's superancillary to 5e-6 at 1 microK and 5e-7 at 0.3 microK. (Which side of the table
+        // SolveAtT lands on 1 microK below Tc moved with the 8e-12 K CoolProp 8 added to the tabulated Tc.)
+        foreach (double gap in new[] { 1e-1, 1e-2, 1e-3, 3e-4, 1e-4, 3e-5, 1e-5, 3e-6 })
         {
             double T = Tc - gap;
             SaturationSolver.SatResult sat;
@@ -427,10 +432,10 @@ public class NButaneEosTests
         Assert.IsTrue(worstL < 3e-9, $"rhoL {worstL:E2}");
         Assert.IsTrue(worstV < 3e-9, $"rhoV {worstV:E2}");
 
-        // Clamped outside [Ttriple, Tc], NaN through; at Tc the tables close at the EOS critical point (p_EOS(Tc, rhoc) =
-        // 3796000.0174 Pa, 4.6e-9 above the tabulated 3796000 Pa)
+        // Clamped outside [Ttriple, Tc], NaN through; at Tc the tables close at the EOS critical point, CoolProp 8's (p_EOS(Tc,
+        // rhoc) = 3796000.0174 Pa, 4.6e-9 above the 3796000 Pa CoolProp 6.4 tabulated)
         Assert.AreEqual(NButaneModel.SaturationPressure(Temperature.FromKelvin(Ttriple)).Pascal, NButaneModel.SaturationPressure(Temperature.FromKelvin(120)).Pascal);
-        Assert.AreEqual(3796000.0174, NButaneModel.SaturationPressure(Temperature.FromKelvin(450)).Pascal, 1e-3);
+        Assert.AreEqual(NButaneModel.Critical.Pressure.Pascal, NButaneModel.SaturationPressure(Temperature.FromKelvin(450)).Pascal, 1e-6);
         Assert.AreEqual(Tc, NButaneModel.SaturationTemperature(Pressure.FromPascal(5e6)).Kelvin);
         Assert.AreEqual(Ttriple, NButaneModel.SaturationTemperature(Pressure.FromPascal(0.1)).Kelvin, 1e-9);
         Assert.IsTrue(double.IsNaN(NButaneModel.SaturationTemperature(Pressure.FromPascal(double.NaN)).Kelvin));

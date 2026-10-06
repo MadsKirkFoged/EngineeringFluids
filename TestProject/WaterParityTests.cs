@@ -11,7 +11,7 @@ using Phases = EngineeringFluids.Helmholtz.Phase.Phases;
 
 namespace TestProject;
 
-// Water against SharpFluids (CoolProp 6.4.2dev, IAPWS-95), update by update and region by region: the same inputs go
+// Water against SharpFluids (3.0.518, CoolProp 8.0.0, IAPWS-95), update by update and region by region: the same inputs go
 // into SharpFluids' Fluid and into Water, and every property both expose must agree. Built like SharpFluidsParityTests,
 // which lists the SharpFluids behaviour common to every fluid (Helmholtz diagnostics that are 0, sound speed 0 in
 // two-phase, surface tension 0 on the saturation lines and stale in single phase, update-dependent quality sentinels).
@@ -27,34 +27,41 @@ namespace TestProject;
 // triple point, 2000 K and 1 GPa, where every flash's search interval ends - a failure there is a boundary-handling
 // problem of that flash, not of the EOS).
 //
-// Water's own oracle quirks, each pinned by a KnownSharpFluidsBehaviour_Water_* test below (so a fix in SharpFluids
-// shows up as a failing test there):
+// Water's own oracle quirks, each pinned by a Known* test below (so a fix in SharpFluids shows up as a failing test
+// there):
 //  - SharpFluids answers some inputs with a state that does not satisfy them, or with an unphysical one (negative
-//    pressure, "two-phase" with a negative quality): PH/PS on the low-pressure saturated-liquid line, DS on the
-//    saturated-vapor line, TS and HS near the density maximum. Such an answer is set aside, and Water must give a valid
-//    state for the inputs instead.
-//  - Where SharpFluids fails outright (PT just above the triple-point pressure, PH/PS of cold liquid at 1 GPa, DH/DS of
-//    liquid at the triple-point temperature, ...), Water must reproduce the reference state the inputs came from.
-//  - Near the density maximum (0-10 C) the entropy hardly depends on pressure, so CoolProp's TS flash, converged in s,
-//    leaves the pressure up to ~4e-6 off: there the pressure is compared with IllConditionedPressureTol.
-//  - CoolProp's HS flash takes 1-3 s per call for liquid below ~450 K and fails or misses the input for most of them, so
-//    HS is compared against SharpFluids above HsLiquidTmin only (below it, see WaterDensityMaximumTests).
+//    pressure): TS near the density maximum (the stretched-liquid root). Such an answer is set aside, and Water must give
+//    a valid state for the inputs instead.
+//  - Where SharpFluids fails outright (the PT flash below the melting line - from CoolProp 8 on above Pc too: ice VI at
+//    1 GPa melts at 301 K - ...), Water must reproduce the reference state the inputs came from.
+//  - Near the density maximum (0-10 C) the entropy hardly depends on pressure ((dp/ds)_T up to 6e7 Pa per J/kg/K), so
+//    CoolProp's TS flash, converged in s, leaves the pressure up to ~2e-5 off: there the pressure - and the enthalpy and
+//    Tsat that follow from it - are compared with IllConditionedPressureTol.
+//  - HS is compared against SharpFluids above HsLiquidTmin only (below it, see WaterDensityMaximumTests).
 //  - DP of liquid colder than the temperature of maximum density has two roots and CoolProp takes the warm one: that
 //    band has its own test (WaterDensityMaximumTests.UpdateDP_NearTheDensityMaximum_GivesTheSameRootAsCoolProp).
-//  - Within 0.6 mK of Tc CoolProp's QT flash reads linear "critical splines" instead of solving the dome, so the two-phase
-//    reference states stop 3.7 mK below Tc (22.063 MPa).
+// What CoolProp 6.4 did and 8 no longer does (the *_MatchesCoolProp tests below): its PT flash failed between 0.9999 x
+// p_triple and the melting line's 611.657 Pa; its PQ flash reported the liquid's pressure; its PH flash gave the
+// low-pressure saturated liquid a negative quality; its DS flash reported another entropy on the saturated-vapor line;
+// its DH/DS flashes failed for liquid at the triple-point temperature, its PH/PS flashes for cold liquid at 1 GPa; its HS
+// flash took 1-3 s for liquid below ~450 K and missed the input; within 0.6 mK of Tc its QT flash read linear "critical
+// splines". The two-phase reference states still stop 3.7 mK below Tc (22.063 MPa).
 [TestClass]
 public class WaterParityTests
 {
-    internal const double Tc = 647.096;
-    internal const double Pc = 22064000.0;
-    internal const double Ptriple = 611.6548008968684;
+    // CoolProp 8's critical point, located on the EOS (1.3e-11 K and 2.2e-6 Pa below the tabulated 647.096 K and
+    // 22064000 Pa, IAPWS-95's reducing state), as the model carries it, and the triple point
+    internal static readonly double Tc = WaterModel.Critical.Temperature.Kelvin;
+    internal static readonly double Pc = WaterModel.Critical.Pressure.Pascal;
+    internal static readonly double Ptriple = WaterModel.TripleLiquid.Pressure.Pascal;
     private const double PmaxEos = 1e9;
 
     // The density-maximum band: liquid from the triple point to 10 C
     internal const double ColdLiquidTmax = 283.15;
 
-    // CoolProp's HS flash needs 1-3 s per call for liquid below this (measured), and mostly fails there
+    // HS of liquid is compared from here up. (CoolProp 6.4's HS flash needed 1-3 s per call for liquid below it, and mostly
+    // failed there; CoolProp 8's takes a millisecond and meets the input, but near the density maximum (h, s) fix the
+    // pressure as loosely as (T, s) do)
     private const double HsLiquidTmin = 450.0;
 
     internal static class Regions
@@ -215,8 +222,8 @@ public class WaterParityTests
                 f.UpdatePX(EngineeringUnits.Pressure.FromPascal(p), q);
                 if (f.FailState || f.Temperature is null)
                     continue;
-                // The requested pressure, not the reported one: on the liquid side CoolProp reports the liquid's own
-                // pressure, up to 4e-8 off the input (see the Known tests)
+                // The requested pressure (CoolProp 6.4 reported the liquid's own pressure on the liquid side, up to 4e-8
+                // off the input; CoolProp 8 reports the input)
                 double t = f.Temperature.Kelvins;
                 states.Add(new State(t, p, f.Density!.KilogramPerCubicMeter, f.Enthalpy!.JoulePerKilogram,
                     f.Entropy!.JoulePerKilogramKelvin, q, TwoPhaseRegion(t, p, q)));
@@ -313,10 +320,13 @@ public class WaterParityTests
     // Properties evaluated at the state (derivatives of the EOS, transport) - Ammonia's tolerance
     internal const double PropertyTol = 1e-6;
 
-    // Near the density maximum the entropy barely depends on pressure ((ds/dp)_T = -v*alpha, alpha ~ 0 at 4 C), so a
-    // TS flash converged in s fixes p only loosely: CoolProp's TS leaves it up to 4.1e-6 off there (279.15 K, 1 kPa;
-    // 2.1e-6 on the saturated-liquid line at 281.9 K). Used for the pressure of TS states at or below 10 C only.
-    private const double IllConditionedPressureTol = 1e-5;
+    // Near the density maximum the entropy barely depends on pressure ((ds/dp)_T = -v*alpha, alpha ~ 0 at 4 C; (dp/ds)_T
+    // is 3e7 - 6e7 Pa per J/kg/K at 5 - 6 C), so a TS flash converged in s fixes p only loosely: CoolProp 8's TS leaves it
+    // up to 2.1e-5 off the reference state there (279.15 K, 1 kPa: 1.3e-5 from Water's; 278.15 K, 1 MPa: 1.3e-5, where it
+    // misses s by 2.4e-7 J/kg/K) - CoolProp 6.4's up to 4.1e-6 - while Water's, which meets s to rounding, is up to 1.1e-5
+    // off it, the 2e-10 J/kg/K by which the two EOS implementations' s of the reference state differ. Used for the
+    // pressure of TS states at or below 10 C, and for what follows from it: the enthalpy (dh = v dp at constant T) and Tsat.
+    private const double IllConditionedPressureTol = 5e-5;
 
     private const double QualityTol = 1e-7;
 
@@ -367,8 +377,22 @@ public class WaterParityTests
         if (state.Region == Regions.NearCritical)
             return isState ? NearCriticalStateTol : NearCriticalPropertyTol;
 
-        if (flash == "TS" && state.LiquidLike && state.T <= ColdLiquidTmax && c.Name is "Pressure")
-            return IllConditionedPressureTol;
+        if (flash == "TS" && state.LiquidLike && state.T <= ColdLiquidTmax)
+        {
+            double dp = IllConditionedPressureTol * Math.Abs(sf.P);
+            switch (c.Name)
+            {
+                case "Pressure":
+                    return IllConditionedPressureTol;
+                case "Enthalpy" or "InternalEnergy":
+                    return c.Tol + dp / sf.D / Math.Max(Math.Abs(c.Get(sf)), c.Floor);
+                case "Tsat" when sf.P >= Ptriple:
+                    var w = new Water();
+                    double t0 = w.GetSatTemperature(Pressure.FromPascal(Math.Max(sf.P - dp, Ptriple))).Kelvin;
+                    double t1 = w.GetSatTemperature(Pressure.FromPascal(sf.P + dp)).Kelvin;
+                    return c.Tol + Math.Abs(t1 - t0) / sf.Tsat;
+            }
+        }
 
         if (c.Name is "Pressure" && sf.D > 322.0 && Math.Abs(sf.P) < LiquidPressureFloor)
             return c.Tol * LiquidPressureFloor / Math.Max(Math.Abs(sf.P), c.Floor);
@@ -538,7 +562,10 @@ public class WaterParityTests
         var f = new Fluid(FluidList.Water);
 
         // From the triple-point pressure to 0.9999 Pc (7 mK below Tc), and from the triple point to 5 mK below Tc
-        double[] pressures = Enumerable.Range(0, 30).Select(i => i == 0 ? Ptriple : Math.Exp(Math.Log(Ptriple) + i * (Math.Log(0.9999 * Pc) - Math.Log(Ptriple)) / 29)).ToArray();
+        // (SharpFluids keeps 15 significant digits: its triple-point pressure rounds a hair above the model's, and below it
+        // its GetSatTemperature returns null)
+        double pLow = Ptriple * (1 + 1e-14);
+        double[] pressures = Enumerable.Range(0, 30).Select(i => i == 0 ? pLow : Math.Exp(Math.Log(pLow) + i * (Math.Log(0.9999 * Pc) - Math.Log(pLow)) / 29)).ToArray();
         double[] temperatures = Enumerable.Range(0, 30).Select(i => 273.16 + i * (Tc - 5e-3 - 273.16) / 29).ToArray();
         double[] tsat = pressures.Select(p => f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(p))!.Kelvins).ToArray();
         double[] psat = temperatures.Select(t => f.GetSatPressure(EngineeringUnits.Temperature.FromKelvins(t))!.Pascal).ToArray();
@@ -552,8 +579,8 @@ public class WaterParityTests
             Assert.AreEqual(psat[i], w.GetSatPressure(Temperature.FromKelvin(temperatures[i])).Pascal, SaturationPressureTol(temperatures[i]) * psat[i], $"psat at {temperatures[i]} K");
 
         // Both: above the critical point the critical values
-        Assert.AreEqual(tAbove, w.GetSatTemperature(Pressure.FromBar(300)).Kelvin);
-        Assert.AreEqual(pAbove, w.GetSatPressure(Temperature.FromKelvin(700)).Pascal);
+        Assert.AreEqual(tAbove, w.GetSatTemperature(Pressure.FromBar(300)).Kelvin, 1e-14 * Tc); // (SharpFluids' to 15 digits)
+        Assert.AreEqual(pAbove, w.GetSatPressure(Temperature.FromKelvin(700)).Pascal, 1e-14 * Pc);
     }
 
     // PlantSolver reads Tsat of the brine state (the boiling limit of a wall), and GetSatPressure for the static pressure
@@ -577,17 +604,23 @@ public class WaterParityTests
         }
     }
 
-    // At exactly Pc both give the critical point for every quality
+    // At Pc both give the critical point for every quality. SharpFluids' Pc is the model's to 15 significant digits (with
+    // all of them, rounded through EngineeringUnits, it lands above CoolProp 8's pmax_num, and its PQ flash fails).
+    // CoolProp 8 labels that state two-phase, with the quality asked for; 6.4 said critical point, as Water still does.
     [TestMethod]
     public void UpdatePXExact_AtTheCriticalPressure_GivesSharpFluidsCriticalPoint()
     {
-        Snapshot sf = RunSharpFluids(f => f.UpdatePX(EngineeringUnits.Pressure.FromPascal(Pc), 0.3));
-        // CoolProp: T = 647.096 K, D = 322 kg/m3, h = 2084256.25590794 J/kg, s = 4406.96189236336 J/kg/K
-        Assert.AreEqual((int)Phases.CriticalPoint, sf.Phase);
+        double pc = new Fluid(FluidList.Water).CriticalPressure!.Pascal;
+        Assert.AreEqual(Pc, pc, 1e-14 * Pc);
+        Snapshot sf = RunSharpFluids(f => f.UpdatePX(EngineeringUnits.Pressure.FromPascal(pc), 0.3));
+        // CoolProp: T = 647.096 K, D = 322 kg/m3, h = 2084256.26 J/kg, s = 4406.96 J/kg/K
+        Assert.AreEqual((int)Phases.Twophase, sf.Phase);
+        Assert.AreEqual(0.3, sf.Q);
 
-        Snapshot ef = RunWater(w => w.UpdatePXExact(Pressure.FromPascal(Pc), 0.3));
+        Snapshot ef = RunWater(w => w.UpdatePXExact(Pressure.FromPascal(pc), 0.3));
         Assert.AreEqual((int)Phases.CriticalPoint, ef.Phase);
-        Assert.AreEqual(sf.T, ef.T, 1e-12);
+        Assert.AreEqual(Tc, ef.T);
+        Assert.AreEqual(sf.T, ef.T, 1e-14 * sf.T);
         Assert.AreEqual(sf.P, ef.P, 1e-6);
         Assert.AreEqual(sf.D, ef.D, StateTol * sf.D);
         Assert.AreEqual(sf.H, ef.H, StateTol * sf.H);
@@ -600,21 +633,21 @@ public class WaterParityTests
     // has changed: remove the matching workaround above.
     // ------------------------------------------------------------------
 
-    // CoolProp's PT flash consults the melting line between 0.9999 p_triple and Pc, and its first segment starts at
-    // 611.657 Pa - above the EOS's p_triple (611.6548 Pa). So between those two pressures every PT update fails, at any
-    // temperature. Water has no melting line: a gas at 300 K is a gas.
+    // CoolProp 6.4's PT flash consulted the melting line from 0.9999 p_triple on, and the line's first segment starts at
+    // 611.657 Pa - above the EOS's p_triple (611.6548 Pa) - so between those two pressures every PT update failed. CoolProp
+    // 8 checks the line only above its own start: a gas at 300 K is a gas, as it is to Water.
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_Water_UpdatePT_FailsJustAboveTheTriplePointPressure()
+    public void UpdatePT_JustAboveTheTriplePointPressure_MatchesCoolProp()
     {
-        foreach (double p in new[] { 611.6, 611.65, 611.656 })
-            Assert.IsTrue(RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(p), EngineeringUnits.Temperature.FromKelvins(300))).Failed, $"{p} Pa");
-        Assert.IsFalse(RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(611.657), EngineeringUnits.Temperature.FromKelvins(300))).Failed);
-
-        var w = new Water();
-        w.UpdatePT(Pressure.FromPascal(611.65), Temperature.FromKelvin(300));
-        Assert.AreEqual(Phases.Gas, w.Phase);
-        Assert.AreEqual(611.65, w.Pressure.Pascal, 1e-9 * 611.65);
-        Assert.AreEqual(611.65 * 0.018015268 / (8.314371357587 * 300), w.Density.KilogramPerCubicMeter, 1e-3 * w.Density.KilogramPerCubicMeter, "nearly ideal gas");
+        foreach (double p in new[] { 611.6, 611.65, 611.656, 611.657 })
+        {
+            Snapshot sf = RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(p), EngineeringUnits.Temperature.FromKelvins(300)));
+            Snapshot ef = RunWater(w => w.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(300)));
+            Assert.IsFalse(sf.Failed, $"{p} Pa");
+            Assert.AreEqual((int)Phases.Gas, ef.Phase, $"{p} Pa");
+            Assert.AreEqual(sf.D, ef.D, 1e-12 * sf.D, $"{p} Pa");
+            Assert.AreEqual(p, ef.P, 1e-9 * p, $"{p} Pa");
+        }
     }
 
     // Below the triple-point pressure CoolProp's PT flash rejects the triple-point temperature itself (T below Tmin by
@@ -631,29 +664,31 @@ public class WaterParityTests
         Assert.AreEqual(611.0, w.Pressure.Pascal, 1e-9 * 611);
     }
 
-    // CoolProp's PQ flash reports p = (1-q) pL + q pV of its saturation solve, whose liquid pressure is up to ~1e-8 off
-    // the input at low pressure. Harmless at that size; the reference states keep the requested pressure.
+    // CoolProp 6.4's PQ flash reported p = (1-q) pL + q pV of its saturation solve, whose liquid pressure was up to ~1e-8
+    // off the input at low pressure; CoolProp 8's reports the input, on both lines
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_Water_UpdatePX_ReportsTheLiquidSidePressure()
+    public void UpdatePX_ReportsTheInputPressure_LikeCoolProp()
     {
         Snapshot liquid = RunSharpFluids(f => f.UpdatePX(EngineeringUnits.Pressure.FromPascal(611.7), 0.0));
         Snapshot vapor = RunSharpFluids(f => f.UpdatePX(EngineeringUnits.Pressure.FromPascal(611.7), 1.0));
-        Assert.AreNotEqual(611.7, liquid.P);                   // 611.700022844284
-        Assert.AreEqual(611.7, liquid.P, 1e-7 * 611.7);
+        Snapshot ef = RunWater(w => w.UpdatePXExact(Pressure.FromPascal(611.7), 0.0));
+        Assert.AreEqual(611.7, liquid.P, 1e-12);
         Assert.AreEqual(611.7, vapor.P, 1e-12);
+        Assert.AreEqual(611.7, ef.P);
     }
 
-    // PH/PS on the saturated-liquid line at low pressure: CoolProp inverts h (or s) to a quality of about -1e-9 and
-    // reports that as two-phase, with the lever-rule density of the negative quality - here 1.8e-4 too dense, because
-    // vV/vL is 2e5 at 611.7 Pa. Water snaps a target within 1e-9 of the dome width onto the line (q = 0).
+    // PH/PS on the saturated-liquid line at low pressure: CoolProp 6.4 inverted h (or s) to a quality of about -1e-9 and
+    // reported that as two-phase, with the lever-rule density of the negative quality - 1.8e-4 too dense, because vV/vL is
+    // 2e5 at 611.7 Pa. CoolProp 8 lands on the line (q = 6e-22), as Water does (it snaps a target within 1e-9 of the dome
+    // width onto the line, q = 0).
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_Water_UpdatePH_OnTheLowPressureSaturatedLiquidLine_GivesANegativeQuality()
+    public void UpdatePH_OnTheLowPressureSaturatedLiquidLine_MatchesCoolProp()
     {
         Snapshot sat = RunSharpFluids(f => f.UpdatePX(EngineeringUnits.Pressure.FromPascal(611.7), 0.0));
         Snapshot ph = RunSharpFluids(f => f.UpdatePH(EngineeringUnits.Pressure.FromPascal(sat.P), EngineeringUnits.SpecificEnergy.FromJoulePerKilogram(sat.H)));
         Assert.AreEqual((int)Phases.Twophase, ph.Phase);
-        Assert.IsTrue(ph.Q is < 0 and > -1e-8, $"q={ph.Q}");                     // -8.7e-10
-        Assert.IsTrue(Math.Abs(ph.D / sat.D - 1) > 1e-5, $"D={ph.D} vs {sat.D}"); // 999.971 vs 999.793
+        Assert.AreEqual(0.0, ph.Q, 1e-15);
+        Assert.AreEqual(sat.D, ph.D, 1e-12 * sat.D);
 
         var w = new Water();
         w.UpdatePHExact(Pressure.FromPascal(sat.P), Enthalpy.FromJoulePerKilogram(sat.H));
@@ -661,17 +696,18 @@ public class WaterParityTests
         Assert.AreEqual(sat.D, w.Density.KilogramPerCubicMeter, StateTol * sat.D);
     }
 
-    // DS on a saturation line: at some pressures (6 of the 13 tried, both lines) CoolProp lands on the right T, p and
-    // density but reports h and s of a different state - here h = 8.35 MJ/kg and s = 11807 J/kg/K instead of
-    // 2.64 MJ/kg and 7664 J/kg/K - with a single-phase quality sentinel
+    // DS on a saturation line: at some pressures (6 of the 13 tried, both lines) CoolProp 6.4 landed on the right T, p and
+    // density but reported h and s of a different state (h = 8.35 MJ/kg and s = 11807 J/kg/K instead of 2.64 MJ/kg and
+    // 7664 J/kg/K); CoolProp 8 reports the saturated vapor, as Water does
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_Water_UpdateDS_OnTheSaturatedVaporLine_ReportsAnotherEntropy()
+    public void UpdateDS_OnTheSaturatedVaporLine_MatchesCoolProp()
     {
         Snapshot sat = RunSharpFluids(f => f.UpdatePX(EngineeringUnits.Pressure.FromPascal(40634.2418022999), 1.0));
         Snapshot ds = RunSharpFluids(f => f.UpdateDS(EngineeringUnits.Density.FromKilogramPerCubicMeter(sat.D), EngineeringUnits.SpecificEntropy.FromJoulePerKilogramKelvin(sat.S)));
         Assert.IsFalse(ds.Failed);
-        Assert.AreEqual(sat.T, ds.T, 1e-6);
-        Assert.IsTrue(Math.Abs(ds.S / sat.S - 1) > 0.1, $"s={ds.S} vs {sat.S}");
+        Assert.AreEqual(sat.T, ds.T, 1e-9);
+        Assert.AreEqual(sat.S, ds.S, 1e-12 * sat.S);
+        Assert.AreEqual(sat.H, ds.H, 1e-12 * sat.H);
 
         var w = new Water();
         w.UpdateDS(Density.FromKilogramPerCubicMeter(sat.D), SpecificEntropy.FromJoulePerKilogramKelvin(sat.S));
@@ -679,26 +715,47 @@ public class WaterParityTests
         Assert.AreEqual(sat.H, w.Enthalpy.JoulePerKilogram, StateTol * sat.H);
     }
 
-    // DH (and DS) of liquid at the triple-point temperature: CoolProp fails at some pressures (its search starts at Tmin,
-    // where the root is). The RangeEdge parity cases hold Water to these states.
+    // DH (and DS) of liquid at the triple-point temperature: CoolProp 6.4 failed at some pressures (its search started at
+    // Tmin, where the root is); CoolProp 8 finds the state, as Water does
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_Water_UpdateDH_FailsForLiquidAtTheTriplePointTemperature()
+    public void UpdateDH_ForLiquidAtTheTriplePointTemperature_MatchesCoolProp()
     {
-        // which pressures fail differs between the two flashes: 5 kPa for DH, 10 kPa for DS
         Snapshot at5kPa = RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(5000), EngineeringUnits.Temperature.FromKelvins(273.16)));
         Snapshot at10kPa = RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(1e4), EngineeringUnits.Temperature.FromKelvins(273.16)));
-        Assert.IsTrue(RunSharpFluids(f => f.UpdateDH(EngineeringUnits.Density.FromKilogramPerCubicMeter(at5kPa.D), EngineeringUnits.SpecificEnergy.FromJoulePerKilogram(at5kPa.H))).Failed);
-        Assert.IsTrue(RunSharpFluids(f => f.UpdateDS(EngineeringUnits.Density.FromKilogramPerCubicMeter(at10kPa.D), EngineeringUnits.SpecificEntropy.FromJoulePerKilogramKelvin(at10kPa.S))).Failed);
+        Snapshot dh = RunSharpFluids(f => f.UpdateDH(EngineeringUnits.Density.FromKilogramPerCubicMeter(at5kPa.D), EngineeringUnits.SpecificEnergy.FromJoulePerKilogram(at5kPa.H)));
+        Snapshot ds = RunSharpFluids(f => f.UpdateDS(EngineeringUnits.Density.FromKilogramPerCubicMeter(at10kPa.D), EngineeringUnits.SpecificEntropy.FromJoulePerKilogramKelvin(at10kPa.S)));
+        Snapshot efDh = RunWater(w => w.UpdateDH(Density.FromKilogramPerCubicMeter(at5kPa.D), Enthalpy.FromJoulePerKilogram(at5kPa.H)));
+        Snapshot efDs = RunWater(w => w.UpdateDS(Density.FromKilogramPerCubicMeter(at10kPa.D), SpecificEntropy.FromJoulePerKilogramKelvin(at10kPa.S)));
+        foreach (var (sf, ef) in new[] { (dh, efDh), (ds, efDs) })
+        {
+            Assert.IsFalse(sf.Failed);
+            Assert.AreEqual(273.16, sf.T, 1e-9);
+            Assert.AreEqual(sf.T, ef.T, 1e-9);
+            // (a liquid's pressure at 5 - 10 kPa: compared against at least LiquidPressureFloor)
+            Assert.AreEqual(sf.P, ef.P, StateTol * LiquidPressureFloor);
+        }
     }
 
-    // PH (and PS) of liquid at 1 GPa below ~285 K: CoolProp fails. The RangeEdge parity cases hold Water to these states.
+    // PH (and PS) of cold liquid at 1 GPa: CoolProp 6.4 failed below ~285 K. CoolProp 8's PT flash rejects liquid there -
+    // ice VI melts at 301.1 K at 1 GPa - and above the melting line its PH and PS flashes find the state, as Water's do.
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_Water_UpdatePH_FailsForColdLiquidAt1GPa()
+    public void UpdatePH_ForColdLiquidAt1GPa_MatchesCoolProp()
     {
-        Snapshot pt = RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(1e9), EngineeringUnits.Temperature.FromKelvins(283.15)));
-        Assert.IsFalse(pt.Failed);
-        Assert.IsTrue(RunSharpFluids(f => f.UpdatePH(EngineeringUnits.Pressure.FromPascal(1e9), EngineeringUnits.SpecificEnergy.FromJoulePerKilogram(pt.H))).Failed);
-        Assert.IsTrue(RunSharpFluids(f => f.UpdatePS(EngineeringUnits.Pressure.FromPascal(1e9), EngineeringUnits.SpecificEntropy.FromJoulePerKilogramKelvin(pt.S))).Failed);
+        Assert.IsTrue(RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(1e9), EngineeringUnits.Temperature.FromKelvins(283.15))).Failed);
+        Assert.IsTrue(RunWater(w => w.UpdatePT(Pressure.FromPascal(1e9), Temperature.FromKelvin(283.15))).Failed);
+
+        Snapshot pt = RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(1e9), EngineeringUnits.Temperature.FromKelvins(305)));
+        Snapshot ph = RunSharpFluids(f => f.UpdatePH(EngineeringUnits.Pressure.FromPascal(1e9), EngineeringUnits.SpecificEnergy.FromJoulePerKilogram(pt.H)));
+        Snapshot ps = RunSharpFluids(f => f.UpdatePS(EngineeringUnits.Pressure.FromPascal(1e9), EngineeringUnits.SpecificEntropy.FromJoulePerKilogramKelvin(pt.S)));
+        Snapshot efPh = RunWater(w => w.UpdatePHExact(Pressure.FromPascal(1e9), Enthalpy.FromJoulePerKilogram(pt.H)));
+        Snapshot efPs = RunWater(w => w.UpdatePSExact(Pressure.FromPascal(1e9), SpecificEntropy.FromJoulePerKilogramKelvin(pt.S)));
+        foreach (Snapshot s in new[] { ph, ps, efPh, efPs })
+        {
+            Assert.IsFalse(s.Failed);
+            // (PH converges h to ~1e-9 of itself: 1.5e-7 K at cp = 3.8 kJ/kg/K)
+            Assert.AreEqual(305, s.T, 1e-6);
+            Assert.AreEqual(pt.D, s.D, 1e-9 * pt.D);
+        }
     }
 
     // TS near the density maximum: below 4 C the entropy of liquid water RISES with pressure, so an isotherm reaches the
@@ -718,27 +775,39 @@ public class WaterParityTests
         Assert.AreEqual(pt.D, w.Density.KilogramPerCubicMeter, StateTol * pt.D);
     }
 
-    // HS of liquid near the density maximum: CoolProp takes ~2 s and returns a stretched-liquid state at -898 bar whose
-    // enthalpy is not the input (the one call here is the slowest test step of this class)
+    // HS of liquid near the density maximum: CoolProp 6.4 took ~2 s and returned a stretched-liquid state at -898 bar whose
+    // enthalpy was not the input. CoolProp 8 takes a millisecond and finds the state - every one of the 143 liquid grid
+    // states from 0 to 10 C - to 1.6e-9 in pressure here. Water's HS flash, which brackets T over TS flashes, still fails
+    // for 56 of them (below ~4 C, where a TS flash at the right T finds the two-phase state with the same entropy; see
+    // WaterDensityMaximumTests.UpdateHS_ColdLiquid_FindsTheStateOrFails): an EngineeringFluids gap against CoolProp 8, pinned
+    // here so that closing it shows.
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_Water_UpdateHS_ColdLiquid_MissesTheInput()
+    public void UpdateHS_ColdLiquid_CoolProp8FindsTheStateWaterMisses()
     {
         Snapshot pt = RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(1e5), EngineeringUnits.Temperature.FromKelvins(275.15)));
         Snapshot hs = RunSharpFluids(f => f.UpdateHS(EngineeringUnits.SpecificEnergy.FromJoulePerKilogram(pt.H), EngineeringUnits.SpecificEntropy.FromJoulePerKilogramKelvin(pt.S)));
         Assert.IsFalse(hs.Failed);
-        Assert.IsTrue(hs.P < 0, $"p={hs.P}");                  // -89834870 Pa
-        Assert.IsTrue(Math.Abs(hs.H - pt.H) > 1e3, $"h={hs.H} vs {pt.H}");
+        Assert.AreEqual(275.15, hs.T, 1e-9);
+        Assert.AreEqual(1e5, hs.P, 1e-8 * 1e5);
+        Assert.AreEqual(pt.D, hs.D, 1e-12 * pt.D);
+
+        Assert.IsTrue(RunWater(w => w.UpdateHS(Enthalpy.FromJoulePerKilogram(pt.H), SpecificEntropy.FromJoulePerKilogramKelvin(pt.S))).Failed);
     }
 
-    // Within 0.6 mK of Tc (above 647.0954167 K) CoolProp's QT flash does not solve the dome: it reads the densities off
-    // linear "critical splines" from Water.json. The "saturated liquid" there sits inside the spinodal (negative cp).
+    // Within 0.6 mK of Tc (above 647.0954167 K) CoolProp 6.4's QT flash read the densities off linear "critical splines"
+    // from Water.json (the "saturated liquid" inside the spinodal, with a negative cp). CoolProp 8's superancillary solves
+    // the dome there, and agrees with Water's exact flash to 1e-7 0.1 mK below Tc.
     [TestMethod]
-    public void KnownSharpFluidsBehaviour_Water_UpdateXT_WithinSixTenthsOfAMillikelvinOfTc_UsesCriticalSplines()
+    public void UpdateXT_WithinSixTenthsOfAMillikelvinOfTc_MatchesCoolProp()
     {
-        Snapshot spline = RunSharpFluids(f => f.UpdateXT(0, EngineeringUnits.Temperature.FromKelvins(647.0959)));
-        Snapshot solved = RunSharpFluids(f => f.UpdateXT(0, EngineeringUnits.Temperature.FromKelvins(647.095)));
-        Assert.IsTrue(spline.Cp < 0, $"cp={spline.Cp}");       // -2.9e10
-        Assert.IsTrue(solved.Cp > 0, $"cp={solved.Cp}");       // 7.3e8
+        foreach (double t in new[] { 647.0959, 647.095 })
+        {
+            Snapshot sf = RunSharpFluids(f => f.UpdateXT(0, EngineeringUnits.Temperature.FromKelvins(t)));
+            Snapshot ef = RunWater(w => w.UpdateXTExact(0, Temperature.FromKelvin(t)));
+            Assert.IsTrue(sf.Cp > 0, $"cp={sf.Cp}");
+            Assert.AreEqual(sf.D, ef.D, 1e-7 * sf.D, $"{t} K");
+            Assert.AreEqual(sf.P, ef.P, 1e-12 * sf.P, $"{t} K");
+        }
     }
 
     // The behaviour SharpFluidsParityTests pins for Ammonia holds for water too, and the comparison relies on it

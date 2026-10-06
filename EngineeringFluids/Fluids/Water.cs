@@ -68,7 +68,8 @@ public readonly struct WaterModel : IHelmholtzModel<WaterModel>
     public static Pressure LimitPressureMax => LimitPressureMaxValue;
 
     // The IAPWS 2011 melting line (IAPWS-Melting-2011), CoolProp's Water.json: ice Ih, III, V and VI. Between the
-    // triple-point and critical pressures only the ice Ih segment applies (Tm(pc) = 271.4 K); it starts at 611.657 Pa,
+    // triple-point and critical pressures only the ice Ih segment applies (Tm(pc) = 271.4 K), above pc (where CoolProp 8
+    // checks it too) the line falls to 251.165 K at 209 MPa and rises to 301.1 K at 1 GPa; it starts at 611.657 Pa,
     // 0.003 Pa above the EOS triple point, and is taken to end at 273.16 K below that (see MeltingLine.TemperatureBetween).
     private static readonly MeltingLine Melting = new(MeltingLine.Form.PolynomialInTr,
         new MeltingLine.Part(T_0: 273.16, p_0: 611.657, T_min: 273.16, T_max: 251.165, a: [-1195393.37, -80818.3159, -3338.2686], t: [3.0, 25.75, 103.75]),
@@ -76,7 +77,7 @@ public readonly struct WaterModel : IHelmholtzModel<WaterModel>
         new MeltingLine.Part(T_0: 256.164, p_0: 350100000.0, T_min: 256.164, T_max: 273.31, a: [1.18721], t: [8]),
         new MeltingLine.Part(T_0: 273.31, p_0: 623400000.0, T_min: 273.31, T_max: 355, a: [1.07476], t: [4.6]));
 
-    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureBetween(p, TripleLiquidPoint.Pressure, CriticalPoint.Pressure);
+    public static Temperature MeltingTemperature(Pressure p) => Melting.TemperatureFrom(p, TripleLiquidPoint.Pressure);
 
     // ---------------------------
     // Equation of state (WaterEos)
