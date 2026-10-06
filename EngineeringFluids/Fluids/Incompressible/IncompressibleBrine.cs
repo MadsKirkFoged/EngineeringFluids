@@ -8,8 +8,8 @@ namespace EngineeringFluids.Fluids;
 /// The state of a brine - a water solution at a fixed mass fraction - described the way CoolProp's incompressible
 /// backend (INCOMP) does: density, heat capacity, viscosity, conductivity and freezing point are polynomial fits in
 /// temperature and mass fraction, and the liquid is incompressible (density does not depend on pressure).
-/// <see cref="PropyleneGlycolAqueous"/> (CoolProp's MPG) and <see cref="EthyleneGlycolAqueous"/> (MEG) are this class
-/// for their data.
+/// <see cref="PropyleneGlycolAqueous"/> (CoolProp's MPG), <see cref="EthyleneGlycolAqueous"/> (MEG) and
+/// <see cref="MelinderPropyleneGlycolAqueous"/> (MPG2) are this class for their data.
 /// </summary>
 /// <remarks>
 /// <para>

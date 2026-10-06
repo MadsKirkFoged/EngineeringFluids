@@ -12,7 +12,7 @@ namespace EngineeringFluids.Fluids;
 /// <c>f(T, x) = sum_i sum_j c[i, j] (T - Tbase)^i (x - xbase)^j</c> (rows are temperature, columns mass fraction).
 /// CoolProp evaluates it as a Horner scheme in T whose coefficients are the rows evaluated at x by a Horner scheme
 /// (Eigen's poly_eval). A brine state has a fixed x, so the rows are evaluated once, here, with the same operations:
-/// the values are the same bits CoolProp computes on every call. Only the forms MPG and MEG use are ported
+/// the values are the same bits CoolProp computes on every call. Only the forms MPG, MEG and MPG2 use are ported
 /// ("polynomial" and "exppolynomial"); CoolProp's "exponential", "logexponential" and "polyoffset" are 1-D forms of
 /// other fluids.
 /// </remarks>
@@ -150,7 +150,8 @@ internal sealed class IncompressibleBrineData
     }
 
     // ----------------------------------------------------------------------------------------
-    // The data: CoolProp's MPG.json and MEG.json (Melinder 2010), identical in 6.4.2dev (c2bd2d99) and today's CoolProp.
+    // The data: CoolProp's MPG.json and MEG.json (Melinder 2010), identical in 6.4.2dev (c2bd2d99) and CoolProp 8.0.0, and
+    // MPG2.json as CoolProp 8.0.0 has it.
     // The literals are the files' own, so they parse to the doubles CoolProp's JSON reader makes of them.
     // ----------------------------------------------------------------------------------------
 
@@ -250,6 +251,63 @@ internal sealed class IncompressibleBrineData
             { 2.579000e+02, -8.080000e+01, -1.334000e+02, -7.293000e+01, 1.006000e+02, 1.140000e+01 },
         },
         FreezingTemperatureForm = Form.Polynomial,
+    });
+
+    /// <summary>
+    /// CoolProp's INCOMP::MPG2: propylene glycol - water, by mass fraction (Melinder 2010, fitted by Skovrup 2013) - another
+    /// fit than MPG's, over 15 to 57 % and 228.15 to 313.15 K, with an exponential freezing-point fit. SharpFluids'
+    /// MixMelinderPropyleneGlycol; COMP2.PlantSolver's "EOL Glycol (Internal)".
+    /// </summary>
+    /// <remarks>
+    /// As CoolProp 8.0.0 (ae81610e) has it: its viscosity's constant term is -4.519263907, where CoolProp 6.4 had
+    /// -6.821849, ln(10) less - CoolProp 6.4's MPG2 viscosity was a tenth of CoolProp 8's.
+    /// </remarks>
+    public static IncompressibleBrineData MelinderPropyleneGlycol { get; } = Validated(new IncompressibleBrineData
+    {
+        Name = "MPG2",
+        Description = "Melinder, Propylene Glycol",
+        Reference = "Melinder2010,Skovrup2013",
+        Tmin = 2.281500e+02,
+        Tmax = 3.131500e+02,
+        MassFractionMin = 1.500000e-01,
+        MassFractionMax = 5.700000e-01,
+        Tbase = 2.706500e+02,
+        MassFractionBase = 3.600000e-01,
+        Density = new double[,]
+        {
+            { 1.039228e+03, 1.028391e+02, -1.235976e+02, 1.444155e+02, 1.100783e+03, -6.033000e+03 },
+            { -3.643274e-01, -1.363253e+00, 2.190903e+00, 2.141699e+00, -2.915000e+01, 0.000000e+00 },
+            { -3.519521e-03, 1.436973e-02, -5.431317e-02, -3.025999e-02, 0.000000e+00, 0.000000e+00 },
+            { 3.065674e-06, -1.320439e-04, 1.153000e-03, 0.000000e+00, 0.000000e+00, 0.000000e+00 },
+        },
+        SpecificHeat = new double[,]
+        {
+            { 3.800663e+03, -1.873360e+03, -1.929321e+03, 7.895204e+03, 7.505431e+03, -1.068000e+05 },
+            { 4.621305e-01, 1.336663e+01, 1.929735e+00, -4.396823e+01, -9.049997e+00, 0.000000e+00 },
+            { 2.279298e-02, -1.520443e-01, 8.836986e-02, 1.286000e+00, 0.000000e+00, 0.000000e+00 },
+            { -4.755331e-05, 9.185510e-04, -3.148000e-03, 0.000000e+00, 0.000000e+00, 0.000000e+00 },
+        },
+        Conductivity = new double[,]
+        {
+            { 4.017953e-01, -3.947097e-01, 2.673757e-01, -6.062051e-01, -3.928354e+00, 1.290000e+01 },
+            { 6.835028e-04, -1.656349e-03, 2.689752e-03, -1.022471e-02, 1.437000e-02, 0.000000e+00 },
+            { -3.579661e-07, 5.710679e-06, -7.138804e-05, 3.005000e-04, 0.000000e+00, 0.000000e+00 },
+            { 3.744296e-09, -2.305978e-07, 1.271000e-06, 0.000000e+00, 0.000000e+00, 0.000000e+00 },
+        },
+        ConductivityForm = Form.Polynomial,
+        Viscosity = new double[,]
+        {
+            { -4.519263907e+00, 5.137488e+00, -1.330753e+00, -5.819563e+00, 3.868910e+01, 1.092000e+02 },
+            { -5.858686e-02, -6.918172e-02, 1.133354e-01, 3.009531e-03, -1.430000e+00, 0.000000e+00 },
+            { 6.387540e-04, 5.412841e-04, -4.588068e-03, -1.212000e-03, 0.000000e+00, 0.000000e+00 },
+            { -5.369558e-06, 3.294494e-07, 8.562000e-05, 0.000000e+00, 0.000000e+00, 0.000000e+00 },
+        },
+        ViscosityForm = Form.ExpPolynomial,
+        FreezingTemperature = new double[,]
+        {
+            { 5.544413e+00, -3.076637e-01, -6.770462e-01, -2.554765e+00, -2.692079e+00, 1.483940e+01 },
+        },
+        FreezingTemperatureForm = Form.ExpPolynomial,
     });
 
     private static IncompressibleBrineData Validated(IncompressibleBrineData data)

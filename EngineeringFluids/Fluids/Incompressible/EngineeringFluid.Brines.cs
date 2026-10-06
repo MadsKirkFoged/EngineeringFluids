@@ -11,21 +11,23 @@ namespace EngineeringFluids.Fluids;
 public static partial class EngineeringFluid
 {
     /// <summary>The brines <see cref="TryCreateBrine"/> accepts (CoolProp's INCOMP names; "INCOMP::MPG" works too)</summary>
-    public static IReadOnlyList<string> BrineNames { get; } = new[] { "MPG", "MEG" };
+    public static IReadOnlyList<string> BrineNames { get; } = new[] { "MPG", "MEG", "MPG2" };
 
     /// <summary>
     /// A new state of the brine called <paramref name="name"/> at <paramref name="massFraction"/> kg solute per kg
-    /// solution (0.3 is 30 % - SharpFluids' SetFraction(30)): "MPG" (propylene glycol - water) or "MEG" (ethylene
-    /// glycol - water), optionally as "INCOMP::MPG", ignoring case. False when <paramref name="name"/> is not a brine
-    /// of this library (pure fluids take no fraction: use <see cref="TryCreate"/>).
+    /// solution (0.3 is 30 % - SharpFluids' SetFraction(30)): "MPG" (propylene glycol - water), "MEG" (ethylene
+    /// glycol - water) or "MPG2" (propylene glycol - water, another fit), optionally as "INCOMP::MPG", ignoring case.
+    /// False when <paramref name="name"/> is not a brine of this library (pure fluids take no fraction: use
+    /// <see cref="TryCreate"/>).
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The mass fraction is outside the brine's data (MPG and MEG: 0 to 0.6)</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The mass fraction is outside the brine's data (MPG and MEG: 0 to 0.6, MPG2: 0.15 to 0.57)</exception>
     public static bool TryCreateBrine(string? name, double massFraction, [NotNullWhen(true)] out IEngineeringFluid? fluid)
     {
         fluid = BrineKey(name) switch
         {
             "MPG" => new PropyleneGlycolAqueous(massFraction),
             "MEG" => new EthyleneGlycolAqueous(massFraction),
+            "MPG2" => new MelinderPropyleneGlycolAqueous(massFraction),
             _ => null,
         };
         return fluid is not null;
@@ -43,7 +45,7 @@ public static partial class EngineeringFluid
         string? key = name?.Trim().ToUpperInvariant();
         if (key is not null && key.StartsWith("INCOMP::", StringComparison.Ordinal))
             key = key["INCOMP::".Length..];
-        return key is "MPG" or "MEG" ? key : null;
+        return key is "MPG" or "MEG" or "MPG2" ? key : null;
     }
 
     // A brine named with its fraction, the way CoolProp writes it: "MPG[0.3]" or "MPG-30%", optionally "INCOMP::"-prefixed.

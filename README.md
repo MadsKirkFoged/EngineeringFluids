@@ -17,8 +17,8 @@ Results match [CoolProp](http://www.coolprop.org/) / [SharpFluids](https://githu
 | n-Butane (R600) | `NButane` | Buecker and Wagner (2006) | Vogel viscosity, Perkins conductivity |
 | Isobutane (R600a) | `IsoButane` | Buecker and Wagner (2006) | Vogel viscosity, Perkins conductivity |
 
-Brines: propylene glycol and ethylene glycol in water (`PropyleneGlycolAqueous`, `EthyleneGlycolAqueous`; see
-[Brines](#brines)).
+Brines: propylene glycol and ethylene glycol in water (`PropyleneGlycolAqueous`, `EthyleneGlycolAqueous`,
+`MelinderPropyleneGlycolAqueous`; see [Brines](#brines)).
 
 ## Install
 
@@ -101,7 +101,9 @@ properties costs about the same as reading one. Once a state is set, it can be r
 
 Propylene glycol - water and ethylene glycol - water, as CoolProp's incompressible backend has them (`INCOMP::MPG` and
 `INCOMP::MEG`, Melinder 2010): density, heat capacity, viscosity, conductivity and freezing point are polynomial fits in
-temperature and mass fraction, for 0 to 60 % glycol by mass, from the freezing point to 100 °C.
+temperature and mass fraction, for 0 to 60 % glycol by mass, from the freezing point to 100 °C. `INCOMP::MPG2`
+(`MelinderPropyleneGlycolAqueous`, SharpFluids' `MixMelinderPropyleneGlycol`) is another fit of propylene glycol - water,
+for 15 to 57 % from the freezing point (or -45 °C) to 40 °C.
 
 ```csharp
 // 30 % by mass - SharpFluids' SetNewMedia(FluidList.MixPropyleneGlycolAQ) + SetFraction(30)
@@ -122,7 +124,7 @@ The results are CoolProp's (8.0.0, as SharpFluids 3.0.518 ships it): the same po
 the last bit, `UpdatePH` to a few), more than 100 times faster than CoolProp itself. As in CoolProp the liquid is
 incompressible (its density does not depend on pressure), `Cv` equals `Cp`, and enthalpy and entropy are zero at
 20 °C and 101325 Pa. The updates are `UpdatePT`, `UpdatePH`, `UpdatePS` and `UpdateDP`; a state below the freezing
-point or above 100 °C throws `ArgumentOutOfRangeException`, and what a brine does not have - two-phase updates, the
+point or above 100 °C (MPG2: 40 °C) throws `ArgumentOutOfRangeException`, and what a brine does not have - two-phase updates, the
 Helmholtz members, molar properties, speed of sound, surface tension, saturation and critical properties - throws
 `NotSupportedException`.
 

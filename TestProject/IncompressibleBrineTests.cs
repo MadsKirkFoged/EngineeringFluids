@@ -13,7 +13,7 @@ using SU = EngineeringUnits;
 
 namespace TestProject;
 
-// The brines (CoolProp's INCOMP::MPG and INCOMP::MEG) against SharpFluids 3.0.518 / CoolProp 8.0.0.
+// The brines (CoolProp's INCOMP::MPG, INCOMP::MEG and INCOMP::MPG2) against SharpFluids 3.0.518 / CoolProp 8.0.0.
 //
 // SharpFluids: new Fluid(FluidList.MixPropyleneGlycolAQ) + SetFraction(percent), the way COMP2.PlantSolver uses it, over
 // PlantSolver's range: 10 to 60 % by mass, from 1 K above the freezing point to 100 °C, 1 to 10 bar. Every value
@@ -38,26 +38,35 @@ public class IncompressibleBrineTests
 {
     private const double Tol = 1e-12;
 
-    public sealed record Brine(string Name, FluidList SharpFluids, Func<double, IncompressibleBrine> Create, double Tbase);
+    // A brine and the mass fractions (in %) the tests use: PlantSolver's range in 5 % steps (Percents), a spread over the
+    // whole data for CoolProp's PT (CoolPropPercents), and its ends and middle (FewPercents)
+    public sealed record Brine(string Name, FluidList SharpFluids, Func<double, IncompressibleBrine> Create, double Tbase, double Tmax,
+        int[] Percents, int[] CoolPropPercents, int[] FewPercents);
 
-    private static readonly Brine MPG = new("MPG", FluidList.MixPropyleneGlycolAQ, x => new PropyleneGlycolAqueous(x), 305.8583);
-    private static readonly Brine MEG = new("MEG", FluidList.MixEthyleneGlycolAQ, x => new EthyleneGlycolAqueous(x), 304.878);
+    private static readonly Brine MPG = new("MPG", FluidList.MixPropyleneGlycolAQ, x => new PropyleneGlycolAqueous(x), 305.8583, 373.15,
+        [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60], [0, 5, 10, 20, 30, 40, 50, 60], [0, 10, 30, 60]);
+    private static readonly Brine MEG = new("MEG", FluidList.MixEthyleneGlycolAQ, x => new EthyleneGlycolAqueous(x), 304.878, 373.15,
+        [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60], [0, 5, 10, 20, 30, 40, 50, 60], [0, 10, 30, 60]);
+    // MPG2's data covers 15 to 57 % and 228.15 to 313.15 K (SharpFluids refuses 57 %: KnownSharpFluids_MPG2At57Percent_IsRefused)
+    private static readonly Brine MPG2 = new("MPG2", FluidList.MixMelinderPropyleneGlycol, x => new MelinderPropyleneGlycolAqueous(x), 270.65, 313.15,
+        [15, 20, 25, 30, 35, 40, 45, 50, 55], [15, 20, 25, 30, 40, 50, 57], [15, 30, 57]);
 
-    private static Brine Get(string name) => name == "MPG" ? MPG : MEG;
+    private static Brine Get(string name) => name switch { "MPG" => MPG, "MEG" => MEG, "MPG2" => MPG2, _ => throw new ArgumentException(name) };
 
-    // PlantSolver's range
-    private static readonly int[] Percents = [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
     private static readonly double[] Pressures = [1e5, 2.5e5, 5e5, 10e5];
 
-    // From 1 K above the freezing point to 100 °C in 0.01 K (about 2.5 K apart), always including 20 °C, the reference state
-    private static IEnumerable<double> Temperatures(double tFreeze)
+    // From 1 K above the lowest valid temperature (the freezing point, or Tmin) to Tmax in 0.01 K (40 steps), always
+    // including 20 °C, the reference state
+    private static IEnumerable<double> Temperatures(IncompressibleBrine e)
     {
-        double first = Math.Ceiling((tFreeze + 1) * 100) / 100;
+        double first = Math.Ceiling((LowestTemperature(e) + 1) * 100) / 100, last = e.LimitTemperatureMax.Kelvin;
         int n = 40;
         for (int i = 0; i <= n; i++)
-            yield return Math.Round(first + (373.15 - first) * i / n, 2);
+            yield return Math.Round(first + (last - first) * i / n, 2);
         yield return 293.15;
     }
+
+    private static double LowestTemperature(IncompressibleBrine e) => Math.Max(e.T_freeze.Kelvin, e.LimitTemperatureMin.Kelvin);
 
     // One state as a system reports it (SI)
     private sealed record Snapshot(double T, double P, double D, double H, double S, double U, double Cp, double Cv, double Mu, double K, double Pr, double Tf);
@@ -118,12 +127,15 @@ public class IncompressibleBrineTests
     [DataRow("MEG", "PT")]
     [DataRow("MEG", "PH")]
     [DataRow("MEG", "PS")]
+    [DataRow("MPG2", "PT")]
+    [DataRow("MPG2", "PH")]
+    [DataRow("MPG2", "PS")]
     public void SharpFluidsParity(string brineName, string update)
     {
         Brine brine = Get(brineName);
         var failures = new List<string>();
         int compared = 0, sharpFluidsFailed = 0;
-        foreach (int percent in Percents)
+        foreach (int percent in brine.Percents)
         {
             var f = new Fluid(brine.SharpFluids);
             f.SetFraction(percent);
@@ -136,7 +148,7 @@ public class IncompressibleBrineTests
             Assert.AreEqual(f.FractionMin, e.MassFractionMin, $"{brine.Name}: FractionMin");
             Assert.AreEqual(f.FractionMax, e.MassFractionMax, $"{brine.Name}: FractionMax");
 
-            foreach (double T in Temperatures(e.T_freeze.Kelvin))
+            foreach (double T in Temperatures(e))
                 foreach (double p in Pressures)
                 {
                     string state = string.Create(CultureInfo.InvariantCulture, $"{brine.Name} {percent} % {update} from T={T} K, P={p} Pa");
@@ -159,7 +171,7 @@ public class IncompressibleBrineTests
                         // check fails by an ulp of h (s). The brine must give the state the inputs came from.
                         sharpFluidsFailed++;
                         if (update == "PH")
-                            Assert.AreEqual(373.15, T, $"SharpFluids failed: {state}");
+                            Assert.AreEqual(brine.Tmax, T, $"SharpFluids failed: {state}");
                         if (!Close(T, e.Temperature.Kelvin, Tol * T))
                             failures.Add($"{state} (SharpFluids failed): T={e.Temperature.Kelvin:R}");
                         continue;
@@ -187,17 +199,18 @@ public class IncompressibleBrineTests
     [DataTestMethod]
     [DataRow("MPG")]
     [DataRow("MEG")]
+    [DataRow("MPG2")]
     public void CoolPropParity_UpdatePT_ToTheLastBits(string brineName)
     {
         Brine brine = Get(brineName);
         var failures = new List<string>();
         int compared = 0, bitIdentical = 0;
-        foreach (int percent in new[] { 0, 5, 10, 20, 30, 40, 50, 60 })
+        foreach (int percent in brine.CoolPropPercents)
         {
             double x = percent / 100.0;
             using var c = new CoolPropBrine(brine.Name, x);
             IncompressibleBrine e = brine.Create(x);
-            foreach (double T in Temperatures(e.T_freeze.Kelvin).Append(e.T_freeze.Kelvin).Append(373.15))
+            foreach (double T in Temperatures(e).Append(LowestTemperature(e)).Append(brine.Tmax))
                 foreach (double p in new[] { 0, 101325, 3e5, 50e5 })
                 {
                     Assert.IsTrue(c.Update(CoolPropBrine.PT, p, T), $"CoolProp failed at {T} K, {p} Pa");
@@ -217,17 +230,18 @@ public class IncompressibleBrineTests
     [DataTestMethod]
     [DataRow("MPG")]
     [DataRow("MEG")]
+    [DataRow("MPG2")]
     public void CoolPropParity_UpdatePH_And_UpdateDP(string brineName)
     {
         Brine brine = Get(brineName);
         var failures = new List<string>();
         int compared = 0, comparedDP = 0;
-        foreach (int percent in new[] { 0, 10, 30, 60 })
+        foreach (int percent in brine.FewPercents)
         {
             double x = percent / 100.0;
             using var c = new CoolPropBrine(brine.Name, x);
             IncompressibleBrine e = brine.Create(x);
-            foreach (double T in Temperatures(e.T_freeze.Kelvin))
+            foreach (double T in Temperatures(e))
                 foreach (double p in new[] { 0, 101325, 50e5 })
                 {
                     Assert.IsTrue(c.Update(CoolPropBrine.PT, p, T));
@@ -244,7 +258,7 @@ public class IncompressibleBrineTests
                     {
                         // CoolProp's Brent needs the root strictly inside [Tmin, Tmax]: at Tmax itself its bracket check
                         // can fail by an ulp of h. The brine must give the state the inputs came from.
-                        Assert.AreEqual(373.15, T, $"CoolProp PH failed at {T} K, {p} Pa");
+                        Assert.AreEqual(brine.Tmax, T, $"CoolProp PH failed at {T} K, {p} Pa");
                         Assert.AreEqual(T, e.Temperature.Kelvin, Tol * T);
                         Assert.IsTrue(c.Update(CoolPropBrine.PT, p, T));
                     }
@@ -274,6 +288,7 @@ public class IncompressibleBrineTests
     [DataTestMethod]
     [DataRow("MPG")]
     [DataRow("MEG")]
+    [DataRow("MPG2")]
     // CoolProp 6.4's dρ/dT threw at exactly T = Tbase (a zero denominator) and SharpFluids reported h = s = 0 there;
     // CoolProp 8 evaluates the state, and SharpFluids' h and s at Tbase are the continuous values EngineeringFluids gives
     public void AtExactlyTbase_EnthalpyAndEntropyMatchCoolProp(string brineName)
@@ -288,7 +303,7 @@ public class IncompressibleBrineTests
         Assert.IsTrue(c.Update(CoolPropBrine.PT, 2e5, brine.Tbase));
         IncompressibleBrine e = brine.Create(0.3);
         e.UpdatePT(Pressure.FromBar(2), Temperature.FromKelvin(brine.Tbase));
-        Assert.IsTrue(c.Hmass > 4e4, "a real enthalpy");
+        Assert.IsTrue(Math.Abs(c.Hmass) > 1e4, "a real enthalpy");
         foreach (var (who, h, s) in new[] { ("SharpFluids", f.Enthalpy!.JoulePerKilogram, f.Entropy!.JoulePerKilogramKelvin), ("EngineeringFluids", e.Enthalpy.JoulePerKilogram, e.Entropy.JoulePerKilogramKelvin) })
         {
             Assert.AreEqual(c.Hmass, h, 1e-12 * c.Cpmass * brine.Tbase, $"{who}' h at Tbase");
@@ -306,9 +321,28 @@ public class IncompressibleBrineTests
         Assert.AreEqual(-1.0, new PropyleneGlycolAqueous(0.3).Quality);
     }
 
+    // SharpFluids checks SetFraction(percent) against CoolProp's fraction_max * 100, and 0.57 * 100 is 56.99999999999999:
+    // it refuses MPG2 at 57 %, the top of the data, which CoolProp itself (and EngineeringFluids) accepts
+    [TestMethod]
+    public void KnownSharpFluids_MPG2At57Percent_IsRefused()
+    {
+        var f = new Fluid(FluidList.MixMelinderPropyleneGlycol);
+        Assert.ThrowsException<ArgumentException>(() => f.SetFraction(57));
+        f.SetFraction(56.99999999999999);
+        f.UpdatePT(SU.Pressure.FromBar(2), SU.Temperature.FromDegreesCelsius(0));
+        Assert.IsFalse(f.FailState);
+
+        using var c = new CoolPropBrine("MPG2", 0.57);
+        Assert.IsTrue(c.Update(CoolPropBrine.PT, 2e5, 273.15));
+        var e = new MelinderPropyleneGlycolAqueous(0.57);
+        e.UpdatePT(Pressure.FromBar(2), Temperature.FromKelvin(273.15));
+        Assert.AreEqual(c.Rhomass, e.Density.KilogramPerCubicMeter, 1e-12 * c.Rhomass);
+    }
+
     [DataTestMethod]
     [DataRow("MPG")]
     [DataRow("MEG")]
+    [DataRow("MPG2")]
     public void BelowFreezingOrAboveTmax_BothRefuse(string brineName)
     {
         Brine brine = Get(brineName);
@@ -317,7 +351,7 @@ public class IncompressibleBrineTests
         IncompressibleBrine e = brine.Create(0.3);
         double tFreeze = e.T_freeze.Kelvin;
 
-        foreach (double T in new[] { tFreeze - 0.01, 373.16, 150 })
+        foreach (double T in new[] { tFreeze - 0.01, brine.Tmax + 0.01, 150 })
         {
             f.UpdatePT(SU.Pressure.FromBar(2), SU.Temperature.FromKelvins(T));
             Assert.IsTrue(f.FailState, $"SharpFluids at {T} K");
@@ -327,7 +361,7 @@ public class IncompressibleBrineTests
         // Exactly at the freezing point is valid (CoolProp: T < T_freeze fails)
         e.UpdatePT(Pressure.FromBar(2), Temperature.FromKelvin(tFreeze));
         double hFreeze = e.Enthalpy.JoulePerKilogram;
-        e.UpdatePT(Pressure.FromBar(2), Temperature.FromKelvin(373.15));
+        e.UpdatePT(Pressure.FromBar(2), Temperature.FromKelvin(brine.Tmax));
         double hMax = e.Enthalpy.JoulePerKilogram;
 
         // PH outside [h(T_freeze), h(Tmax)]
@@ -354,10 +388,12 @@ public class IncompressibleBrineTests
     [DataTestMethod]
     [DataRow("MPG")]
     [DataRow("MEG")]
+    [DataRow("MPG2")]
     public void ReferenceState_HAndSAreZeroAt20CAnd101325Pa(string brineName)
     {
-        foreach (double x in new[] { 0.0, 0.1, 0.3, 0.6 })
+        foreach (int percent in Get(brineName).FewPercents)
         {
+            double x = percent / 100.0;
             IncompressibleBrine e = Get(brineName).Create(x);
             e.UpdatePT(Pressure.FromPascal(101325), Temperature.FromKelvin(293.15));
             Assert.AreEqual(0.0, e.Enthalpy.JoulePerKilogram, $"h at {x}");
@@ -368,6 +404,7 @@ public class IncompressibleBrineTests
     [DataTestMethod]
     [DataRow("MPG")]
     [DataRow("MEG")]
+    [DataRow("MPG2")]
     public void Properties_AreConsistent(string brineName)
     {
         IncompressibleBrine e = Get(brineName).Create(0.35);
@@ -394,13 +431,15 @@ public class IncompressibleBrineTests
     [DataTestMethod]
     [DataRow("MPG")]
     [DataRow("MEG")]
+    [DataRow("MPG2")]
     public void Flashes_RoundTrip(string brineName)
     {
-        foreach (double x in new[] { 0.0, 0.1, 0.3, 0.6 })
+        foreach (int percent in Get(brineName).FewPercents)
         {
+            double x = percent / 100.0;
             IncompressibleBrine e = Get(brineName).Create(x);
             IncompressibleBrine back = Get(brineName).Create(x);
-            foreach (double T in Temperatures(e.T_freeze.Kelvin))
+            foreach (double T in Temperatures(e))
                 foreach (double p in new[] { 0, 1e5, 50e5 })
                 {
                     e.UpdatePT(Pressure.FromPascal(p), Temperature.FromKelvin(T));
@@ -454,6 +493,10 @@ public class IncompressibleBrineTests
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => new PropyleneGlycolAqueous(x), $"{x}");
             Assert.ThrowsException<ArgumentOutOfRangeException>(() => new EthyleneGlycolAqueous(x), $"{x}");
         }
+        foreach (double x in new[] { 0.1499999, 0.5700001, 0, 1, double.NaN })
+            Assert.ThrowsException<ArgumentOutOfRangeException>(() => new MelinderPropyleneGlycolAqueous(x), $"MPG2 {x}");
+        Assert.AreEqual(0.15, new MelinderPropyleneGlycolAqueous(0.15).MassFraction);
+        Assert.AreEqual(0.57, new MelinderPropyleneGlycolAqueous(Ratio.FromPercent(57)).MassFraction, 1e-16);
         Assert.AreEqual(0.6, new PropyleneGlycolAqueous(0.6).MassFraction);
         Assert.AreEqual(0.3, new PropyleneGlycolAqueous(Ratio.FromPercent(30)).MassFraction, 1e-16);
         Assert.AreEqual(0.0, new EthyleneGlycolAqueous(0).MassFraction);
@@ -510,6 +553,8 @@ public class IncompressibleBrineTests
     [DataRow(" INCOMP::MPG ", typeof(PropyleneGlycolAqueous))]
     [DataRow("MEG", typeof(EthyleneGlycolAqueous))]
     [DataRow("incomp::meg", typeof(EthyleneGlycolAqueous))]
+    [DataRow("MPG2", typeof(MelinderPropyleneGlycolAqueous))]
+    [DataRow("Incomp::Mpg2", typeof(MelinderPropyleneGlycolAqueous))]
     public void CreateBrine_ByName(string name, Type type)
     {
         IEngineeringFluid fluid = EngineeringFluid.CreateBrine(name, 0.3);
@@ -527,6 +572,8 @@ public class IncompressibleBrineTests
     [DataRow("mpg-35%", typeof(PropyleneGlycolAqueous), 0.35)]
     [DataRow("INCOMP::MEG[0.45]", typeof(EthyleneGlycolAqueous), 0.45)]
     [DataRow("MEG-20%", typeof(EthyleneGlycolAqueous), 0.2)]
+    [DataRow("INCOMP::MPG2[0.35]", typeof(MelinderPropyleneGlycolAqueous), 0.35)]
+    [DataRow("MPG2-40%", typeof(MelinderPropyleneGlycolAqueous), 0.4)]
     public void Create_BrineWithItsFractionInTheName(string name, Type type, double massFraction)
     {
         IEngineeringFluid fluid = EngineeringFluid.Create(name);
@@ -546,10 +593,11 @@ public class IncompressibleBrineTests
         StringAssert.Contains(ex.Message, "MPG[0.3]");
         Assert.IsFalse(EngineeringFluid.TryCreateBrine("Water", 0.3, out _), "a pure fluid takes no fraction");
         Assert.IsFalse(EngineeringFluid.TryCreateBrine(null, 0.3, out _));
-        Assert.ThrowsException<ArgumentException>(() => EngineeringFluid.CreateBrine("MPG2", 0.3));
+        Assert.ThrowsException<ArgumentException>(() => EngineeringFluid.CreateBrine("MEG2", 0.3));
         Assert.ThrowsException<ArgumentOutOfRangeException>(() => EngineeringFluid.CreateBrine("MPG", 0.7));
         Assert.ThrowsException<ArgumentOutOfRangeException>(() => EngineeringFluid.Create("MPG-70%"));
-        CollectionAssert.AreEqual(new[] { "MPG", "MEG" }, EngineeringFluid.BrineNames.ToArray());
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => EngineeringFluid.CreateBrine("MPG2", 0.1));
+        CollectionAssert.AreEqual(new[] { "MPG", "MEG", "MPG2" }, EngineeringFluid.BrineNames.ToArray());
         CollectionAssert.DoesNotContain(EngineeringFluid.Names.ToArray(), "MPG");
     }
 
