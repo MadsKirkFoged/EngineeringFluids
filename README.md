@@ -11,7 +11,7 @@ Results match [CoolProp](http://www.coolprop.org/) / [SharpFluids](https://githu
 |---|---|---|---|
 | Ammonia (R717) | `Ammonia` | Gao et al. (2020) | Fenghour viscosity, Tufeu conductivity |
 | Water (R718) | `Water` | IAPWS-95 (Wagner and Pruss 2002) | IAPWS 2008 viscosity, IAPWS 2011 conductivity |
-| Carbon dioxide (R744) | `CarbonDioxide` | Span and Wagner (1996) | Fenghour viscosity, Scalabrin conductivity |
+| Carbon dioxide (R744) | `CarbonDioxide` | Span and Wagner (1996) | Laesecke-Muzny viscosity, Huber conductivity |
 | R134a | `R134a` | Tillner-Roth and Baehr (1994) | Huber viscosity, McLinden conductivity |
 | Propane (R290) | `NPropane` | Lemmon et al. (2009) | Vogel viscosity, Marsh conductivity |
 | n-Butane (R600) | `NButane` | Buecker and Wagner (2006) | Vogel viscosity, Perkins conductivity |
@@ -138,7 +138,7 @@ costs no speed.
   power, Gaussian and non-analytic residual terms and its ideal-gas terms, declared with the fluid's coefficients.
 - The saturation ancillaries are generated from the fluid's own equation of state by `Tools/AncillaryGenerator`.
 - Transport uses CoolProp's data-driven correlations (`EngineeringFluids.Transport`), or a hand port where CoolProp
-  hard-codes the model (water, and ammonia's critical enhancement).
+  hard-codes the model (water, ammonia's critical enhancement, and CO2's Laesecke-Muzny and Huber terms).
 
 ## Adding a fluid
 

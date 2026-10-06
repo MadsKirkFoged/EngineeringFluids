@@ -14,7 +14,7 @@ namespace TestProject;
 // The generic (data-driven) transport framework - ViscosityModel, ConductivityModel, SurfaceTensionCorrelation and
 // their contribution classes - against
 //  (a) the hand-written Ammonia correlations, with Ammonia's TRANSPORT block expressed through the generic classes, and
-//  (b) CoolProp 6.4.2dev itself (the CoolProp64 library SharpFluids 3.0.510 ships), contribution by contribution, for
+//  (b) CoolProp 8.0.0 itself (the CoolProp64 library SharpFluids 3.0.518 ships), contribution by contribution, for
 //      the fluids whose transport data EngineeringFluids now carries but whose EOS it does not have yet. CoolProp is
 //      set to a (T, rho) state, and the few EOS quantities a correlation needs (pressure, dp/dT, cp, cv, viscosity,
 //      alphar derivatives, also on the Olchowy-Sengers reference isotherm) are taken from CoolProp too - so these
@@ -25,7 +25,7 @@ public class GenericTransportTests
     public TestContext TestContext { get; set; } = null!;
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Ammonia's TRANSPORT block (CoolProp 6.4.2dev Ammonia.json) through the generic classes. This is a test fixture
+    // Ammonia's TRANSPORT block (CoolProp 8.0.0 Ammonia.json) through the generic classes. This is a test fixture
     // only: AmmoniaModel keeps its hand-written correlations.
     // ---------------------------------------------------------------------------------------------------------------
     internal static class AmmoniaGeneric
@@ -42,7 +42,7 @@ public class GenericTransportTests
                 sigmaEta: Length.FromMeter(2.957e-10), epsilonOverK: Temperature.FromKelvin(386)),
             ViscosityHigherOrder.ModifiedBatschinskiHildebrand(
                 T_reduce: Temperature.FromKelvin(405.4), rhomolar_reduce: Molarity.FromMolesPerCubicMeter(13211.8),
-                a: [0.000004005040600989671, -0.000014107915123955129, 0.00003476074303932182, 0.000004631310990138071, -0.000003937374461785061, -0.00001200075068367531, 0.0000019284977991745305],
+                a: [0.000004005040600989671, -0.000014107915123955129, 3.4760743039321816e-05, 0.000004631310990138071, -0.000003937374461785061, -0.00001200075068367531, 0.0000019284977991745305],
                 d1: [3, 3, 2, 4, 4, 2, 4],
                 t1: [0, 1, 2, 2, 3, 4, 4],
                 gamma: [0, 0, 0, 0, 0, 0, 0],
@@ -140,7 +140,7 @@ public class GenericTransportTests
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // CoolProp 6.4.2dev, called straight into the CoolProp64 library of the SharpFluids package. SharpFluids'
+    // CoolProp 8.0.0, called straight into the CoolProp64 library of the SharpFluids package. SharpFluids'
     // AbstractState wrapper creates and updates the state (it turns CoolProp errors into exceptions); the values its
     // wrapper does not expose (or reports as 0) are read through the library's own exports.
     // ---------------------------------------------------------------------------------------------------------------
@@ -369,18 +369,19 @@ public class GenericTransportTests
 
     private static readonly string[] Contributions = [.. ViscosityContributions, .. ConductivityContributions];
 
-    // fluid, T_ref of its Olchowy-Sengers enhancement (1.5 x the EOS's reducing T; null: another critical form), and the
-    // tolerance relative to the property's total.
+    // fluid, T_ref of its Olchowy-Sengers enhancement (1.5 x the EOS's reducing T unless the fluid file gives one; null:
+    // another critical form), and the tolerance relative to the property's total.
     //
     // The differences left are rounding: CoolProp calls pow(x, e) for every term, the generic classes multiply out integer
     // powers and take quarter/half powers from sqrt (see PowerPlan) - each term then differs by an ulp or so, and the
     // ill-conditioned sums amplify that. The worst case is the quarter-power Rainwater-Friend sum the Vogel/Huber fluids
-    // share (terms of +-3000 summing to ~0.5): ~1e-13 of the viscosity. Evaluating those powers with Math.Pow (the same C
-    // runtime pow) makes it ~3e-17, at the cost of 7 pow calls per viscosity. The Olchowy-Sengers enhancements, fed
-    // CoolProp's own EOS values, come out bit-identical.
+    // and CO2 (Laesecke-Muzny) share (terms of +-3000 summing to ~0.5): ~1e-13 of the viscosity. Evaluating those powers
+    // with Math.Pow (the same C runtime pow) makes it ~3e-17, at the cost of 7-9 pow calls per viscosity. CO2's hardcoded
+    // CoolProp 8 terms (Laesecke-Muzny dilute and higher order, Huber dilute conductivity) use Math.Pow as CoolProp does
+    // and come out bit-identical, as do the Olchowy-Sengers enhancements fed CoolProp's own EOS values.
     public static IEnumerable<object[]> CoolPropFluids()
     {
-        yield return ["CarbonDioxide", null!, 2e-15];
+        yield return ["CarbonDioxide", 456.19, 4e-13];
         yield return ["n-Butane", 1.5 * 425.125, 4e-13];
         yield return ["IsoButane", 1.5 * 407.81, 4e-13];
         yield return ["n-Propane", 1.5 * 369.89, 4e-13];
@@ -418,18 +419,19 @@ public class GenericTransportTests
     }
 
     // Every CoolProp fluid whose viscosity uses only forms the generic classes cover, built at test time from CoolProp's
-    // own 6.4.2dev fluid file (CoolPropTransportJson) - the framework against CoolProp beyond the fluids EngineeringFluids
+    // own 8.0.0 fluid file (CoolPropTransportJson) - the framework against CoolProp beyond the fluids EngineeringFluids
     // carries declarations for. The conductivity is compared too where its form is covered (R22, R32, R124 and R245fa use
-    // ECS; CycloHexane, DimethylEther, HydrogenSulfide and R1233zd(E) have no conductivity model in CoolProp 6.4).
-    // The list is a sweep over CoolProp's whole fluid list; the rest have no TRANSPORT block (e.g. Ethylene) or use ECS
-    // (e.g. Propylene, R143a), Chung, or a hardcoded whole-property model (Water, Methane, Helium, R23, ...).
+    // ECS, Methane a hardcoded model; CycloHexane, DimethylEther and HydrogenSulfide have no conductivity model).
+    // The list is a sweep over CoolProp 8.0.0's whole fluid list; the rest have no TRANSPORT block (e.g. Ethylene, and
+    // R1233zd(E), whose rho*sr viscosity CoolProp 8 dropped) or use ECS (e.g. Propylene, R143a), Chung, a hardcoded
+    // higher-order term (Hydrogen, n-Hexane, Benzene, ...) or a hardcoded whole-property model (Water, Helium, R23, ...).
     public static IEnumerable<object[]> GenericCoolPropFluids() => GenericFluidList.Select(f => new object[] { f });
 
     private static readonly string[] GenericFluidList =
     [
         "Air", "Ammonia", "Argon", "CarbonDioxide", "CycloHexane", "DimethylEther", "Ethane", "Ethanol", "HydrogenSulfide",
-        "IsoButane", "n-Butane", "n-Decane", "n-Dodecane", "n-Nonane", "n-Octane", "n-Pentane", "n-Propane", "Nitrogen",
-        "Oxygen", "R123", "R124", "R125", "R1233zd(E)", "R1234yf", "R1234ze(E)", "R134a", "R152A", "R22", "R245fa", "R32",
+        "IsoButane", "Methane", "n-Butane", "n-Decane", "n-Dodecane", "n-Nonane", "n-Octane", "n-Pentane", "n-Propane", "Nitrogen",
+        "Oxygen", "R123", "R124", "R125", "R1234yf", "R1234ze(E)", "R134a", "R152A", "R22", "R245fa", "R32",
         "R404A", "R407C", "R410A", "R507A", "SulfurHexafluoride",
     ];
 

@@ -82,6 +82,7 @@ internal static class CoolPropTransportJson
             {
                 "Ethane" => ViscosityDilute.Ethane,
                 "Cyclohexane" => ViscosityDilute.Cyclohexane,
+                "CarbonDioxideLaeseckeJPCRD2017" => ViscosityDilute.CarbonDioxideLaesecke2017,
                 var other => throw new NotSupportedException("hardcoded dilute viscosity " + other),
             }
             : S(d, "type") switch
@@ -112,6 +113,9 @@ internal static class CoolPropTransportJson
             higher = S(h, "hardcoded") switch
             {
                 "Ethane" => ViscosityHigherOrder.Ethane,
+                // CoolProp takes the triple point (EOS.STATES.sat_min_liquid.T), molar mass and gas constant from the EOS
+                "CarbonDioxideLaeseckeJPCRD2017" => ViscosityHigherOrder.CarbonDioxideLaesecke2017(K(eos["STATES"]!["sat_min_liquid"]!["T"]),
+                    MolarMass.FromKilogramPerMole(D(eos["molar_mass"])), MolarEntropy.FromJoulePerMoleKelvin(D(eos["gas_constant"]))),
                 var x => throw new NotSupportedException("hardcoded higher-order viscosity " + x),
             };
         else if (S(h, "type") == "modified_Batschinski_Hildebrand")
@@ -147,6 +151,7 @@ internal static class CoolPropTransportJson
             {
                 "none" => ConductivityDilute.None,
                 "Ethane" => ConductivityDilute.Ethane(viscosity.Dilute),
+                "CarbonDioxideHuberJPCRD2016" => ConductivityDilute.CarbonDioxideHuber2016,
                 var h => throw new NotSupportedException("hardcoded dilute conductivity " + h),
             }
             : S(d, "type") switch
@@ -173,7 +178,6 @@ internal static class CoolPropTransportJson
             {
                 "None" => ConductivityCritical.None,
                 "Ammonia" => ConductivityCritical.Ammonia,
-                "CarbonDioxideScalabrinJPCRD2006" => ConductivityCritical.CarbonDioxideScalabrin2006,
                 "R123" => ConductivityCritical.R123,
                 var h => throw new NotSupportedException("hardcoded critical conductivity " + h),
             };
