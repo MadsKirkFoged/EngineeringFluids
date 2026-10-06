@@ -18,31 +18,35 @@ public class Ammonia : HelmholtzFluid<AmmoniaModel>
 /// <summary>The ammonia model: Gao et al. (2020) EOS as CoolProp 6.4 has it, Fenghour viscosity, Tufeu conductivity, Mulero surface tension.</summary>
 public readonly struct AmmoniaModel : IHelmholtzModel<AmmoniaModel>
 {
+    // As CoolProp 8 has them: the critical point located on the EOS (T, p, rho - its superancillary's Tcrittrue and
+    // rhocrittrue; CoolProp 6.4 tabulated 405.56 K, 11363400 Pa, 13696 mol/m3, which the EOS's own critical point misses by
+    // up to 8e-7), and the triple point on the EOS's own saturation dome (6.4 tabulated 6091.2 Pa, at which the EOS gives
+    // p = -2.6 MPa for its liquid density). The reducing state, which the EOS is written in, stays 405.56 K and 13696 mol/m3.
     private static readonly SpecificPoint CriticalPoint = new SpecificPoint()
     {
-        Temperature = Temperature.FromKelvin(405.56),
-        MolarEnthalpy = MolarEnergy.FromJoulePerMole(21501.16668203028),
-        Pressure = Pressure.FromPascal(11363400),
-        MolarDensity = Molarity.FromMolesPerCubicMeter(13696),
-        MolarEntropy = MolarEntropy.FromJoulePerMoleKelvin(68.56438502935785)
+        Temperature = Temperature.FromKelvin(405.55999997326353),
+        MolarEnthalpy = MolarEnergy.FromJoulePerMole(21250.719654127315),
+        Pressure = Pressure.FromPascal(11363391.157414673),
+        MolarDensity = Molarity.FromMolesPerCubicMeter(13695.999652297127),
+        MolarEntropy = MolarEntropy.FromJoulePerMoleKelvin(68.03980435403227)
     };
 
     private static readonly SpecificPoint TripleLiquidPoint = new SpecificPoint()
     {
         Temperature = Temperature.FromKelvin(195.495),
-        MolarEnthalpy = MolarEnergy.FromJoulePerMole(0.14111811220522047),
-        Pressure = Pressure.FromPascal(6091.2231081315085),
-        MolarDensity = Molarity.FromMolesPerCubicMeter(43035.33929207322),
-        MolarEntropy = MolarEntropy.FromJoulePerMoleKelvin(-1.9440525067083775e-06)
+        MolarEnthalpy = MolarEnergy.FromJoulePerMole(0.5071300451322754),
+        Pressure = Pressure.FromPascal(6055.81357453296),
+        MolarDensity = Molarity.FromMolesPerCubicMeter(43090.20880640706),
+        MolarEntropy = MolarEntropy.FromJoulePerMoleKelvin(0.001875228479877848)
     };
 
     private static readonly SpecificPoint TripleVaporPoint = new SpecificPoint()
     {
         Temperature = Temperature.FromKelvin(195.495),
-        MolarEnthalpy = MolarEnergy.FromJoulePerMole(25279.492873914965),
-        Pressure = Pressure.FromPascal(6091.223108650368),
-        MolarDensity = Molarity.FromMolesPerCubicMeter(3.763506027681136),
-        MolarEntropy = MolarEntropy.FromJoulePerMoleKelvin(129.30945229032756),
+        MolarEnthalpy = MolarEnergy.FromJoulePerMole(25357.587528709162),
+        Pressure = Pressure.FromPascal(6055.81357453296),
+        MolarDensity = Molarity.FromMolesPerCubicMeter(3.7421975371477343),
+        MolarEntropy = MolarEntropy.FromJoulePerMoleKelvin(129.70892859897035),
     };
 
     private static readonly MolarMass MolarMassValue = MolarMass.FromKilogramPerMole(0.01703052);

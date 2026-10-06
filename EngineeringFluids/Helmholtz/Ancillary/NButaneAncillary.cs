@@ -10,8 +10,8 @@ namespace EngineeringFluids.Helmholtz.Ancillary;
 /// </summary>
 internal static class NButaneAncillary
 {
-    internal const double Tc = 425.125;      // K
-    internal const double Ttriple = 134.895; // K
+    internal const double Tc = 425.125000000008; // K
+    internal const double Ttriple = 134.895;     // K
     internal const double InvTc = 1 / Tc;
     internal const double ThetaMax = 1 - Ttriple / Tc;
 

@@ -19,13 +19,14 @@ public class Water : HelmholtzFluid<WaterModel>
 /// <summary>The water model: IAPWS-95, IAPWS 2008 viscosity, IAPWS 2011 conductivity, Mulero (2012) surface tension - as in CoolProp.</summary>
 public readonly struct WaterModel : IHelmholtzModel<WaterModel>
 {
-    // The states CoolProp's Water.json tabulates
+    // The states as CoolProp 8 has them: the critical point located on the EOS (T, p, rho - its superancillary's Tcrittrue
+    // and rhocrittrue; the reducing state stays the tabulated 647.096 K and 17873.728 mol/m3), the triple point as tabulated
     private static readonly SpecificPoint CriticalPoint = new SpecificPoint()
     {
-        Temperature = Temperature.FromKelvin(647.096),
+        Temperature = Temperature.FromKelvin(647.0959999999873),
         MolarEnthalpy = MolarEnergy.FromJoulePerMole(37549.461223920865),
-        Pressure = Pressure.FromPascal(22064000.0),
-        MolarDensity = Molarity.FromMolesPerCubicMeter(17873.72799560906),
+        Pressure = Pressure.FromPascal(22063999.999997754),
+        MolarDensity = Molarity.FromMolesPerCubicMeter(17873.72794440601),
         MolarEntropy = MolarEntropy.FromJoulePerMoleKelvin(79.3940358438747)
     };
 

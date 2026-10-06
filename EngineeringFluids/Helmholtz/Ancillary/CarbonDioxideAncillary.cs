@@ -10,8 +10,8 @@ namespace EngineeringFluids.Helmholtz.Ancillary;
 /// </summary>
 internal static class CarbonDioxideAncillary
 {
-    internal const double Tc = 304.1282;     // K
-    internal const double Ttriple = 216.592; // K
+    internal const double Tc = 304.1282000029807; // K
+    internal const double Ttriple = 216.592;      // K
     internal const double InvTc = 1 / Tc;
     internal const double ThetaMax = 1 - Ttriple / Tc;
 
