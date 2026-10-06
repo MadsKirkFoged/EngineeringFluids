@@ -89,6 +89,35 @@ temperature/pressure, critical and triple-point data, and validity limits.
 All properties of a state are computed from a single cached equation-of-state evaluation, so reading many
 properties costs about the same as reading one. Once a state is set, it can be read from multiple threads at the same time.
 
+## Brines
+
+Propylene glycol - water and ethylene glycol - water, as CoolProp's incompressible backend has them (`INCOMP::MPG` and
+`INCOMP::MEG`, Melinder 2010): density, heat capacity, viscosity, conductivity and freezing point are polynomial fits in
+temperature and mass fraction, for 0 to 60 % glycol by mass, from the freezing point to 100 °C.
+
+```csharp
+// 30 % by mass - SharpFluids' SetNewMedia(FluidList.MixPropyleneGlycolAQ) + SetFraction(30)
+var brine = new PropyleneGlycolAqueous(0.30);         // or new PropyleneGlycolAqueous(Ratio.FromPercent(30))
+
+brine.UpdatePT(Pressure.FromBar(2), Temperature.FromDegreeCelsius(-5));
+Console.WriteLine(brine.Density.KilogramPerCubicMeter);
+Console.WriteLine(brine.Prandtl);
+Console.WriteLine(brine.T_freeze.DegreeCelsius);       // -12.8 °C: no state below it
+
+brine.UpdatePH(Pressure.FromBar(2), Enthalpy.FromKilojoulePerKilogram(40));
+
+// By name: the brine needs its mass fraction, as an argument or in the name the way CoolProp writes it
+IEngineeringFluid meg = EngineeringFluid.CreateBrine("MEG", 0.25);   // or Create("INCOMP::MEG[0.25]"), Create("MEG-25%")
+```
+
+The results are CoolProp 6.4.2dev's: the same polynomials evaluated with the same operations (`UpdatePT` agrees to
+the last bit, `UpdatePH` to a few), more than 100 times faster than CoolProp itself. As in CoolProp the liquid is
+incompressible (its density does not depend on pressure), `Cv` equals `Cp`, and enthalpy and entropy are zero at
+20 °C and 101325 Pa. The updates are `UpdatePT`, `UpdatePH`, `UpdatePS` and `UpdateDP`; a state below the freezing
+point or above 100 °C throws `ArgumentOutOfRangeException`, and what a brine does not have - two-phase updates, the
+Helmholtz members, molar properties, speed of sound, surface tension, saturation and critical properties - throws
+`NotSupportedException`.
+
 ## How a fluid is defined
 
 Each fluid is a `readonly struct` implementing `IHelmholtzModel<TSelf>` - its constants, its Helmholtz equation of
