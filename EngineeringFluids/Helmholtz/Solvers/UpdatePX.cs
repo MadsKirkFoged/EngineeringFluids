@@ -81,6 +81,6 @@ internal static partial class Update
             return;
         }
 
-        local.SetTwoPhase(local.SolveAtP(pTarget), quality);
+        local.SetTwoPhase(local.SolveAtP(pTarget, domeEnd: true), quality);
     }
 }

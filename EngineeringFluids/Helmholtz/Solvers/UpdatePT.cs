@@ -90,7 +90,9 @@ internal static partial class Update
     // above Pc and otherwise liquid/gas from the saturation pressure (the solver's own branch).
     private static Phases PhaseAfterPT<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure p, Phases solverBranch) where TModel : struct, IHelmholtzModel<TModel>
     {
-        Temperature Tc = a.Critical.Temperature;
+        // CoolProp's _crit.T here is the EOS's reducing temperature (R134a 374.18 K, isobutane 407.81 K; the stated Tc for the
+        // others), while its _crit.p is the stated Pc
+        Temperature Tc = TModel.ReducingTemperature;
         Pressure Pc = a.Critical.Pressure;
 
         if (T > Tc)
@@ -108,8 +110,8 @@ internal static partial class Update
     /// </summary>
     private static Phases DeterminePhaseCheapPure<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure p) where TModel : struct, IHelmholtzModel<TModel>
     {
-        Temperature Tc = a.Critical.Temperature;
-        if (T >= Tc)
+        // Where the EOS's own dome ends below the stated Tc (isobutane) its isotherms have no loop from there up
+        if (T >= ModelLimits<TModel>.SaturationTemperatureMax)
             return Phases.Supercritical;
 
         // Like CoolProp: near triple, phase determination is tricky; we still use psat(T) but keep a tight two-phase band. [1](https://coolprop.org/_static/doxygen/html/_helmholtz_e_o_s_mixture_backend_8cpp_source.html)

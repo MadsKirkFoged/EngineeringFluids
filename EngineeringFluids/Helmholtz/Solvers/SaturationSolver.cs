@@ -136,6 +136,20 @@ public static class SaturationSolver
             // The saturation pressure is the vapour's: the Gibbs condition pins it to the rounding of G, while the stiff
             // liquid's pressure only agrees with it to within tolP
             bool residualsConverged = F1.Abs() < tolP && Math.Abs(F2) < tolGibbs;
+
+            // The polish samples (below) must be consecutive converged iterates on the dome: once one has been taken, an
+            // iterate that is not - Newton stepped off the narrow dome, or onto the trivial root rhoL = rhoV where both
+            // residuals vanish identically (it did within ~1 microK of Tc, and the mean then mixed the two) - ends the polish
+            // with the mean of the samples so far
+            if (floorSamples > 0 && !(residualsConverged && (wAncillary <= 0 || (w > 0.5 * wAncillary && w < 2 * wAncillary))))
+            {
+                u = sumU / floorSamples;
+                w = sumW / floorSamples;
+                rhoV = Molarity.FromMolesPerCubicMeter(Math.Exp(u));
+                rhoL = Molarity.FromMolesPerCubicMeter(Math.Exp(u + w));
+                Branch(rhoV, out pV, out _, out _, out _);
+                return NonTrivial(new SatResult(T, pV, rhoL, rhoV), wAncillary);
+            }
             if (residualsConverged && w > NarrowDome)
                 return NonTrivial(new SatResult(T, pV, rhoL, rhoV), wAncillary);
 
@@ -241,7 +255,10 @@ public static class SaturationSolver
     // Newton on T with the Clausius-Clapeyron slope dp/dT = (s_V - s_L) / (v_V - v_L) around SolveAtT, started
     // from the SaturationTemperature ancillary. That start is already within ~1e-8 K (2e-9 relative in p), so it
     // typically takes one or two SolveAtT calls. The returned Psat is the requested pressure itself.
-    public static SatResult SolveAtP<TModel>(this HelmholtzFluid<TModel> local, Pressure p) where TModel : struct, IHelmholtzModel<TModel>
+    // domeEnd: between the EOS's saturation pressure at the top of the range and the stated Pc (where the EOS's own
+    // critical point lies above the stated one: propane, R134a) return the dome's end instead of failing - for the
+    // saturation helpers, not for the flashes, whose liquid search ends at Tsat
+    public static SatResult SolveAtP<TModel>(this HelmholtzFluid<TModel> local, Pressure p, bool domeEnd = false) where TModel : struct, IHelmholtzModel<TModel>
     {
         Pressure Ptriple = local.TripleLiquid.Pressure;
         Pressure Pc = local.Critical.Pressure;
@@ -275,6 +292,10 @@ public static class SaturationSolver
             // above theirs). The dome then lies below the triple-point temperature, outside the model's range; the
             // ancillary tables have the triple point's state there too.
             if (T == lowest && f > Pressure.Zero)
+                return new SatResult(sat.T, p, sat.RhomolarL, sat.RhomolarV);
+
+            // Likewise at the top, when asked (see domeEnd)
+            if (domeEnd && T == highest && f < Pressure.Zero)
                 return new SatResult(sat.T, p, sat.RhomolarL, sat.RhomolarV);
 
             var L = new HelmholtzFluid<TModel> { Temperature = T, Density = sat.RhomolarL * M };

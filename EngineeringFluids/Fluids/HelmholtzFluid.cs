@@ -494,7 +494,7 @@ public partial class HelmholtzFluid<TModel> : IEngineeringFluid where TModel : s
             return Critical.Temperature;
         if (!(pressure >= TripleLiquid.Pressure))
             throw new ArgumentOutOfRangeException(nameof(pressure), $"No saturation state below the triple-point pressure ({TripleLiquid.Pressure.Pascal} Pa). P={pressure.Pascal} Pa.");
-        return this.SolveAtP(pressure).T;
+        return this.SolveAtP(pressure, domeEnd: true).T;
     }
 
     /// <summary>
