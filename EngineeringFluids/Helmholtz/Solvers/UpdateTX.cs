@@ -3,7 +3,7 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using System;
 
-internal static partial class Update
+internal static partial class Flash
 {
     // Temperature + vapor-quality flash: sets a two-phase saturated state
     // at tTarget with mass quality `quality` (0 = saturated liquid, 1 = saturated vapor).

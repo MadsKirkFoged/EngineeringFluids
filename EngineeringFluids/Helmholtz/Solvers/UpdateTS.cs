@@ -4,7 +4,7 @@ using EngineeringUnits.Fast;
 using System;
 using static EngineeringFluids.Helmholtz.Phase;
 
-internal static partial class Update
+internal static partial class Flash
 {
     // Temperature + entropy. Below Tc the exact saturation state at T decides first: an entropy between the
     // saturated liquid and vapor entropies is two-phase. Otherwise s falls monotonically with density along the

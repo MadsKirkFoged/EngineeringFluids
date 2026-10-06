@@ -4,7 +4,7 @@ using System;
 
 namespace EngineeringFluids.Helmholtz.Solvers;
 
-public static class SaturationSolver
+public static partial class SaturationSolver
 {
     public sealed record SatResult(
     Temperature T,

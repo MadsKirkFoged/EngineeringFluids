@@ -3,7 +3,7 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using System;
 
-internal static partial class Update
+internal static partial class Flash
 {
     // Density + enthalpy and density + entropy. Along an isochore both h and s rise monotonically with T - through
     // the dome too (there the DT flash gives the lever-rule mixture) - so T is found with Brent's method over

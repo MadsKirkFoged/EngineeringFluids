@@ -3,7 +3,7 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using System;
 
-internal static partial class Update
+internal static partial class Flash
 {
     // The largest relative pressure residual at the dome end of a DP bracket, on the side that would put the root
     // inside the dome, that still counts as "on the saturation line" (see UpdateDP)

@@ -4,7 +4,7 @@ using EngineeringUnits.Fast;
 using System;
 using static EngineeringFluids.Helmholtz.Phase;
 
-internal static partial class Update
+internal static partial class Flash
 {
     // Density + temperature: the EOS is explicit in (T, rho), so the only work is deciding whether the state is
     // inside the dome. Below Tc that uses the exact saturated densities at T (SolveAtT), like CoolProp: below the

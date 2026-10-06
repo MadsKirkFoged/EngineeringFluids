@@ -3,7 +3,7 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using System;
 
-internal static partial class Update
+internal static partial class Flash
 {
     // Enthalpy + entropy, the way CoolProp's HS flash does it: along an isentrope h rises monotonically with T
     // (dh = v dp there, and p rises with T), so T is found with Brent's method over TS flashes between the triple

@@ -2,7 +2,7 @@ using EngineeringFluids.Fluids;
 using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 
-internal static partial class Update
+internal static partial class Flash
 {
     // The ancillary-based two-phase flashes (UpdatePX/UpdateTX/UpdatePH/UpdatePS) are not
     // trusted within this distance below Tc - see the remarks on UpdatePX. (It was 1 K with the

@@ -4,7 +4,7 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using static EngineeringFluids.Helmholtz.Phase;
 
-internal static partial class Update
+internal static partial class Flash
 {
     public static void UpdatePT<TModel>(HelmholtzFluid<TModel> local, Pressure pTarget, Temperature t) where TModel : struct, IHelmholtzModel<TModel>
         => UpdatePTCore(local, pTarget, t, Phases.Unknown, strictHint: false);

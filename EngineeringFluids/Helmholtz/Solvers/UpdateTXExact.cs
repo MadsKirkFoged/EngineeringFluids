@@ -3,7 +3,7 @@ using EngineeringFluids.Helmholtz.Solvers;
 using EngineeringUnits.Fast;
 using System;
 
-internal static partial class Update
+internal static partial class Flash
 {
     // Exact (EOS-based) counterpart to UpdateTX.cs: instead of reading rhoL/rhoV/Psat off
     // the ancillary tables, this solves the real phase-equilibrium conditions (equal pressure,

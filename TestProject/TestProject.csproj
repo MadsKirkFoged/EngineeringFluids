@@ -8,7 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="SharpFluids" Version="3.0.510" />
+    <PackageReference Include="SharpFluids" Version="3.0.518" />
   </ItemGroup>
 
   <ItemGroup>

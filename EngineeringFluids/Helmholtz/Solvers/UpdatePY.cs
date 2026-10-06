@@ -4,7 +4,7 @@ using EngineeringUnits.Fast;
 using System;
 using static EngineeringFluids.Helmholtz.Phase;
 
-internal static partial class Update
+internal static partial class Flash
 {
     // Temperature search limits shared by the single-phase (P,H) and (P,S) flashes.
     private static readonly Temperature FlashTmax = Temperature.FromKelvin(2500.0);
