@@ -291,7 +291,12 @@ public partial class HelmholtzFluid<TModel> : IEngineeringFluid where TModel : s
         }
     }
 
-    public MolarEnergy MolarInternalEnergy => GasConstant * Temperature * Tau * (Alpha0_dTau + AlphaR_dTau);
+    // In two-phase the saturated phases' values weighted by quality, like InternalEnergy (and as CoolProp does): the
+    // Helmholtz energy at the bulk state - Tsat and the mixture density, inside the dome - describes no real state
+    public MolarEnergy MolarInternalEnergy
+        => _isTwoPhase
+            ? (1.0 - _quality) * SatLiquidState().MolarInternalEnergy + _quality * SatVaporState().MolarInternalEnergy
+            : GasConstant * Temperature * Tau * (Alpha0_dTau + AlphaR_dTau);
 
     public SpecificEnergy InternalEnergy
     {
@@ -415,13 +420,22 @@ public partial class HelmholtzFluid<TModel> : IEngineeringFluid where TModel : s
         : ForcePerLength.FromNewtonPerMeter(double.NaN);
 
     // ---------------------------
-    // Fugacity (single-phase)
+    // Fugacity
     // ---------------------------
-    public double LNFugacityCoefficient => AlphaR + Delta * AlphaR_dDelta - Math.Log(1 + Delta * AlphaR_dDelta);
+    // In two-phase the saturated phases' values weighted by quality, as CoolProp's fugacity (the two are equal at
+    // equilibrium; at the bulk state inside the dome ln(Z) is of a negative or tiny Z). CoolProp has no fugacity
+    // coefficient there ("not well-defined" - for a mixture); for a pure fluid it is the saturated phases' f / psat.
+    public double LNFugacityCoefficient
+        => _isTwoPhase
+            ? (1.0 - _quality) * SatLiquidState().LNFugacityCoefficient + _quality * SatVaporState().LNFugacityCoefficient
+            : AlphaR + Delta * AlphaR_dDelta - Math.Log(1 + Delta * AlphaR_dDelta);
 
     public double FugacityCoefficient => Math.Exp(LNFugacityCoefficient);
 
-    public Pressure Fugacity => FugacityCoefficient * Pressure;
+    public Pressure Fugacity
+        => _isTwoPhase
+            ? (1.0 - _quality) * SatLiquidState().Fugacity + _quality * SatVaporState().Fugacity
+            : FugacityCoefficient * Pressure;
 
     // d(ln(phi))/d(delta)
     public double dLnPhi_dDelta
@@ -446,7 +460,11 @@ public partial class HelmholtzFluid<TModel> : IEngineeringFluid where TModel : s
     // Compressibility factor Z = p / (rho R T) - named as in SharpFluids
     public double Compressibility => 1 + Delta * AlphaR_dDelta;
 
-    public MolarEnergy Gibbsmolar => GasConstant * Temperature * (1 + Alpha0 + AlphaR + Delta * AlphaR_dDelta);
+    // In two-phase the saturated phases' values weighted by quality (equal at equilibrium), as CoolProp does
+    public MolarEnergy Gibbsmolar
+        => _isTwoPhase
+            ? (1.0 - _quality) * SatLiquidState().Gibbsmolar + _quality * SatVaporState().Gibbsmolar
+            : GasConstant * Temperature * (1 + Alpha0 + AlphaR + Delta * AlphaR_dDelta);
 
     // ---------------------------
     // Phase + Quality
