@@ -13,6 +13,14 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
     /// </summary>
     internal static readonly Temperature DensestLiquidTemperature = FindDensestLiquidTemperature();
 
+    /// <summary>
+    /// Where the saturation dome ends: the critical temperature - or, for an EOS whose own critical point lies below the one
+    /// the model states (isobutane: its isotherms have no loop from 407.81 K up, CoolProp's Tc is 407.817 K), the EOS's,
+    /// where the ancillary tables close (their T(p) at the top of their pressure range). In between there is no
+    /// saturation state.
+    /// </summary>
+    internal static readonly Temperature SaturationTemperatureMax = FindSaturationTemperatureMax();
+
     /// <summary>Whether the model has a melting line (CoolProp then checks liquid states against it)</summary>
     internal static readonly bool HasMeltingLine = TModel.MeltingTemperature(TModel.Critical.Pressure).HasValue();
 
@@ -25,14 +33,16 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
         : Temperature.FromKelvin(double.NaN);
 
     /// <summary>
-    /// The rounding noise of the EOS's pressure and ln(phi) in a dense liquid, as fluid constants: noise(p) / (rho R T)
-    /// and noise(ln phi) * Z. Near the triple point the compressibility Z = p / (rho R T) of a saturated liquid is tiny
-    /// (water: 5e-6), so the rounding of the sum 1 + delta alphaR_delta - large terms that nearly cancel - shows up 1/Z
-    /// times larger in ln(phi): for water 4.5e-8 at its triple point, against 1.1e-10 for ammonia. The saturation
-    /// solver cannot converge below these, so its tolerances never go below them. Measured once, at the triple-point
-    /// liquid, as the scatter of p and ln(phi) about a straight line over densities 1e-13 apart.
+    /// The rounding noise of the EOS's pressure in a dense liquid, as a fluid constant: noise(p) / (rho R T), the
+    /// absolute noise of Z = 1 + delta alphaR_delta - a sum of large terms that nearly cancel. Near the triple point the
+    /// saturated liquid's Z is tiny (water: 5e-6, isobutane: 1.9e-9), so this shows up 1/Z times larger in its pressure
+    /// and ln(phi): for water 4e-8 at its triple point, isobutane 2.5e-5, against 1e-10 for ammonia. The saturation
+    /// solver's tolerances never go below it (and where ln(phi) is that noisy it solves for equal Gibbs energies instead,
+    /// in which Z only adds). Measured once, at the triple-point liquid, as the scatter of p about a straight line over
+    /// densities 1e-13 apart. (The scatter of ln(phi) itself is no measure: over that span isobutane's Z_L changes by a
+    /// third, and ln(Z_L) is not straight.)
     /// </summary>
-    internal static readonly double LiquidPressureNoise, LiquidLnPhiNoise;
+    internal static readonly double LiquidPressureNoise;
 
     static ModelLimits()
     {
@@ -43,23 +53,17 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
         TModel isotherm = TModel.AtTau(tau, Math.Log(tau));
 
         const int N = 64;
-        Span<double> p = stackalloc double[N], lnPhi = stackalloc double[N];
-        double z0 = 1;
+        Span<double> p = stackalloc double[N];
         for (int i = 0; i < N; i++)
         {
             double delta = rhoL * (1 + (i - N / 2) * 1e-13) / rhoRed;
-            isotherm.ResidualDelta(delta, out double ar, out double a1, out _);
-            double z = 1 + delta * a1;
-            p[i] = delta * z; // p / (rhoRed R T)
-            lnPhi[i] = ar + delta * a1 - Math.Log(z);
-            if (i == N / 2)
-                z0 = z;
+            isotherm.ResidualDelta(delta, out _, out double a1, out _);
+            p[i] = delta * (1 + delta * a1); // p / (rhoRed R T)
         }
 
         LiquidPressureNoise = ScatterAboutLine(p) / (rhoL / rhoRed);
-        LiquidLnPhiNoise = ScatterAboutLine(lnPhi) * Math.Abs(z0);
-        if (!double.IsFinite(LiquidPressureNoise) || !double.IsFinite(LiquidLnPhiNoise))
-            LiquidPressureNoise = LiquidLnPhiNoise = 0;
+        if (!double.IsFinite(LiquidPressureNoise))
+            LiquidPressureNoise = 0;
     }
 
     // The largest deviation of y[i] from its least-squares line in i
@@ -80,6 +84,14 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
         for (int i = 0; i < n; i++)
             worst = Math.Max(worst, Math.Abs(y[i] - (my + slope * (i - mx))));
         return worst;
+    }
+
+    // The tables of every fluid close at a critical point; only one measurably below the stated Tc is the EOS's own
+    private static Temperature FindSaturationTemperatureMax()
+    {
+        Temperature tc = TModel.Critical.Temperature;
+        Temperature end = TModel.SaturationTemperature(Pressure.FromPascal(double.MaxValue));
+        return end < tc - Temperature.FromKelvin(1e-6) ? end : tc;
     }
 
     private static Temperature FindDensestLiquidTemperature()

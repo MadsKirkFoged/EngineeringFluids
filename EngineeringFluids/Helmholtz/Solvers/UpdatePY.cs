@@ -486,7 +486,7 @@ internal static partial class Update
     private static SaturationSolver.SatResult? AncillarySaturation<TModel>(HelmholtzFluid<TModel> local, Pressure p) where TModel : struct, IHelmholtzModel<TModel>
     {
         Temperature Tsat = TModel.SaturationTemperature(p);
-        if (local.Critical.Temperature - Tsat < CriticalMargin)
+        if (ModelLimits<TModel>.SaturationTemperatureMax - Tsat < CriticalMargin)
             return null;
         return new SaturationSolver.SatResult(Tsat, p, TModel.BubbleDensity(Tsat), TModel.DewDensity(Tsat));
     }

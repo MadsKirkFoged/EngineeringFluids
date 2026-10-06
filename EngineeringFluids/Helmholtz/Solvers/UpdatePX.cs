@@ -42,8 +42,9 @@ internal static partial class Update
         Temperature Tsat = TModel.SaturationTemperature(pTarget);
 
         // Within the last millikelvin below Tc even exact rhoL/rhoV are ill-conditioned (see remarks
-        // above) - reject rather than silently return an inaccurate two-phase state there.
-        if (Tc - Tsat < CriticalMargin)
+        // above) - reject rather than silently return an inaccurate two-phase state there. (Below the
+        // end of the EOS's own dome, where that lies below the stated Tc: ModelLimits.SaturationTemperatureMax.)
+        if (ModelLimits<TModel>.SaturationTemperatureMax - Tsat < CriticalMargin)
             throw new System.InvalidOperationException(
                 $"UpdatePX: pressure too close to the critical point for a reliable fast ancillary-based " +
                 $"two-phase solve (Tc-Tsat={(Tc - Tsat).Kelvin:G3} K). P={pTarget.Pascal} Pa. Use UpdatePT with a phase hint instead.");

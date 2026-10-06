@@ -28,8 +28,9 @@ internal static partial class Update
             throw new InvalidOperationException($"UpdateTX invalid below triple temperature. T={tTarget.Kelvin} K.");
 
         // Within the last millikelvin below Tc even exact rhoL/rhoV are ill-conditioned (see remarks
-        // above) - reject rather than silently return an inaccurate two-phase state there.
-        if (Tc - tTarget < CriticalMargin)
+        // above) - reject rather than silently return an inaccurate two-phase state there. (Below the
+        // end of the EOS's own dome, where that lies below the stated Tc: ModelLimits.SaturationTemperatureMax.)
+        if (ModelLimits<TModel>.SaturationTemperatureMax - tTarget < CriticalMargin)
             throw new InvalidOperationException(
                 $"UpdateTX: temperature too close to the critical point for a reliable fast ancillary-based " +
                 $"two-phase solve (Tc-T={(Tc - tTarget).Kelvin:G3} K). T={tTarget.Kelvin} K. Use UpdatePT with a phase hint instead.");

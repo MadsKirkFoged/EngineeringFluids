@@ -302,6 +302,63 @@ internal static class DomeTracer<TModel> where TModel : struct, IHelmholtzModel<
         dv = (l * F2 - F1) / (DV * (l - g));
     }
 
+    /// <summary>
+    /// The fluid with its critical point moved to the EOS's own where that lies below the model's: CoolProp states some
+    /// fluids' critical temperature a little above the end of their EOS's dome (isobutane: 407.817 K, but its isotherms are
+    /// monotonic from 407.81 K up, the EOS's reducing temperature). The dome is then traced to, closed at and tabulated up
+    /// to the EOS's critical point; between it and the model's Tc there is no saturation state, and the tables return the
+    /// critical values there. Found as the temperature where the minimum over rho of dp/drho along the isotherm (its
+    /// inflection) reaches zero: bisection in T, golden-section search in rho within 30% of the model's rhoc - or the
+    /// EOS's reducing state, where that is what the search found. An EOS whose critical point is at or above the model's
+    /// - or within 10 microK below it - keeps the model's.
+    /// </summary>
+    internal static FluidInfo AtEosCriticalPoint(FluidInfo f, TextWriter log)
+    {
+        double MinD(double t, out double rhoMin)
+        {
+            double tau = f.ReducingT / t;
+            TModel isotherm = TModel.AtTau(tau, Math.Log(tau));
+            double D(double rho)
+            {
+                Branch(isotherm, rho, f.ReducingRho, out _, out _, out double d, out _);
+                return d;
+            }
+            const double InvPhi = 0.6180339887498949;
+            double a = 0.7 * f.RhoC, b = 1.3 * f.RhoC;
+            double c = b - InvPhi * (b - a), e = a + InvPhi * (b - a), dc = D(c), de = D(e);
+            for (int i = 0; i < 200 && b - a > 1e-12 * f.RhoC; i++)
+            {
+                if (dc < de) { b = e; e = c; de = dc; c = b - InvPhi * (b - a); dc = D(c); }
+                else { a = c; c = e; dc = de; e = a + InvPhi * (b - a); de = D(e); }
+            }
+            rhoMin = 0.5 * (a + b);
+            return D(rhoMin);
+        }
+
+        // Subcritical isotherms have a loop (dp/drho < 0 somewhere); is the model's Tc already above the EOS's?
+        if (!(MinD(f.Tc, out _) > 0) || !(MinD(0.99 * f.Tc, out _) < 0))
+            return f;
+        double lo = 0.99 * f.Tc, hi = f.Tc;
+        for (int i = 0; i < 200 && hi - lo > 1e-13 * f.Tc; i++)
+        {
+            double mid = 0.5 * (lo + hi);
+            if (MinD(mid, out _) > 0) hi = mid; else lo = mid;
+        }
+        MinD(hi, out double rhoc);
+        if (f.Tc - hi < 1e-5)
+            return f;
+
+        // An EOS is normally reduced by its own critical point: where the search lands within its resolution of the reducing
+        // state (~1e-11 K in T; the golden section leaves ~1e-7 in rho, the inflection being flat), that is the point
+        if (Math.Abs(hi - f.ReducingT) < 1e-8 * f.ReducingT && Math.Abs(rhoc / f.ReducingRho - 1) < 1e-6)
+            (hi, rhoc) = (f.ReducingT, f.ReducingRho);
+
+        log.WriteLine(Inv($"  the EOS's own critical point is {(f.Tc - hi) * 1e3:G3} mK below the model's Tc ({f.Tc} K): T = {hi:R} K, rho = {rhoc:R} mol/m3 (the model's {f.RhoC:R}); the dome ends there"));
+        return f with { Tc = hi, RhoC = rhoc };
+    }
+
+    private static string Inv(FormattableString s) => s.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     // p_EOS(Tc, rhoc). Where the EOS is singular exactly at its critical point (non-analytic terms), the mean of the two
     // sides 1e-9 off rhoc
     private static double CriticalPressure(FluidInfo f, TextWriter log)

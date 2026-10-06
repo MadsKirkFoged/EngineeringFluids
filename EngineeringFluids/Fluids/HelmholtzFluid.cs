@@ -497,10 +497,14 @@ public partial class HelmholtzFluid<TModel> : IEngineeringFluid where TModel : s
         return this.SolveAtP(pressure).T;
     }
 
-    /// <summary>Saturation pressure at <paramref name="temperature"/>. At or above the critical temperature this is the critical pressure.</summary>
+    /// <summary>
+    /// Saturation pressure at <paramref name="temperature"/>. At or above the critical temperature this is the critical
+    /// pressure - and so it is from where the EOS's own dome ends, for a fluid whose EOS's critical point lies below the
+    /// stated one (isobutane: 407.81 K, against 407.817 K).
+    /// </summary>
     public Pressure GetSatPressure(Temperature temperature)
     {
-        if (temperature >= Critical.Temperature)
+        if (temperature >= ModelLimits<TModel>.SaturationTemperatureMax)
             return Critical.Pressure;
         if (!(temperature >= TripleLiquid.Temperature))
             throw new ArgumentOutOfRangeException(nameof(temperature), $"No saturation state below the triple-point temperature ({TripleLiquid.Temperature.Kelvin} K). T={temperature.Kelvin} K.");

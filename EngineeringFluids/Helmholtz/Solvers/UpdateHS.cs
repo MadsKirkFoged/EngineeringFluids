@@ -39,8 +39,25 @@ internal static partial class Update
 
         double lo = local.TripleLiquid.Temperature.Kelvin, hi = local.LimitTemperatureMax.Kelvin;
         if (!TryResidual(lo, out double flo))
-            throw new InvalidOperationException(
-                $"UpdateHS: no state with s={entropy.JoulePerKilogramKelvin} J/kg/K at the triple-point temperature; the input is outside the supported range.");
+        {
+            // A high entropy at low T needs a density below the TS flash's range (isobutane's gas at 0.05 Pa and 450 K:
+            // 1e-11 mol/m3 at its triple point), so it fails there; then the range where it works starts higher up (higher
+            // T needs higher density for the same s), and the lower end of the bracket is pulled up to its start
+            if (!TryResidual(hi, out _))
+                throw new InvalidOperationException(
+                    $"UpdateHS: no state with s={entropy.JoulePerKilogramKelvin} J/kg/K at the triple-point temperature; the input is outside the supported range.");
+            double bad = lo, good = hi;
+            for (int i = 0; i < 60; i++)
+            {
+                double mid = 0.5 * (good + bad);
+                if (TryResidual(mid, out _))
+                    good = mid;
+                else
+                    bad = mid;
+            }
+            lo = good;
+            flo = Residual(lo);
+        }
 
         // A low entropy at high T would need a density beyond the EOS's range, so the TS flash fails there. Where it
         // works is a contiguous range from the triple point up (lower T needs lower density for the same s), so the

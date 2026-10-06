@@ -325,6 +325,11 @@ internal static partial class Update
         // Newton steps are limited to +-500 mol/m3.
         Molarity maxStep = Molarity.FromMolesPerCubicMeter(500);
 
+        // ...and no residual tolerance is tighter than the rounding noise of the EOS's pressure itself (ModelLimits.
+        // LiquidPressureNoise): a liquid at a few Pa - isobutane's below ~130 K, Z ~ 1e-9 - carries ~1e-6 of it relative
+        // to its pressure, which Newton and the bisection below could never get under
+        double NoiseTol(Molarity rho_) => 4 * ModelLimits<TModel>.LiquidPressureNoise * (double)(rho_ * RGas * T / pTarget);
+
         Molarity lo = rhoMin, hi = rhoMax;
         double fLo = double.NaN, fHi = double.NaN;
         bool bracketReady = false;
@@ -350,7 +355,7 @@ internal static partial class Update
             // density uncertain by 1e-8 p / (rho dp/drho) - 1e-4 a few mK from Tc, enough to make h(T) along an isobar noisy.
             // There the tolerance shrinks with the slope, keeping the density to ~1e-8; elsewhere it is unchanged.
             double stiffness = (double)(dpdrho * rho / pTarget);
-            double tolHere = stiffness < 0.1 ? tol * Math.Max(10 * stiffness, 1e-5) : tol;
+            double tolHere = Math.Max(stiffness < 0.1 ? tol * Math.Max(10 * stiffness, 1e-5) : tol, NoiseTol(rho));
 
             if (Math.Abs(f) < tolHere)
             {
@@ -410,7 +415,7 @@ internal static partial class Update
 
             // The same slope-scaled tolerance as the Newton steps (near the critical point a 1e-8 pressure residual is not
             // a converged density)
-            if (Math.Abs(fMid) < (stiffMid < 0.1 ? tol * Math.Max(10 * stiffMid, 1e-5) : tol))
+            if (Math.Abs(fMid) < Math.Max(stiffMid < 0.1 ? tol * Math.Max(10 * stiffMid, 1e-5) : tol, NoiseTol(mid)))
             {
                 SetState(a, T, mid);
                 return mid;
@@ -432,7 +437,7 @@ internal static partial class Update
         // bracket held a discontinuity (e.g. NaN from the EOS) rather than a root - never return that silently.
         Molarity last = 0.5 * (lo + hi);
         SetState(a, T, last);
-        if (!(Math.Abs(Resid(a.Pressure, pTarget)) <= 1e-6))
+        if (!(Math.Abs(Resid(a.Pressure, pTarget)) <= Math.Max(1e-6, NoiseTol(last))))
             throw new InvalidOperationException($"UpdatePT: density bisection did not converge. T={T.Kelvin} K, P={pTarget.Pascal} Pa.");
         return last;
 

@@ -8,15 +8,19 @@ namespace AncillaryGenerator;
 /// </summary>
 internal sealed record FluidInfo(
     string Prefix,
-    double Tc,          // K, the critical temperature the dome closes at (the model's Critical point)
+    double Tc,          // K, the critical temperature the dome closes at (the model's Critical point, or the EOS's own
+                        // where that is lower - see DomeTracer.AtEosCriticalPoint)
     double Ttriple,     // K, where the tables start
-    double RhoC,        // mol/m3, critical density
+    double RhoC,        // mol/m3, critical density (the model's, or the EOS's with Tc)
     double ReducingT,   // K, tau = ReducingT / T
     double ReducingRho, // mol/m3, delta = rho / ReducingRho
     double R,           // J/(mol K)
     double TripleRhoL,  // mol/m3, the model's tabulated triple-point densities (only a Newton start)
     double TripleRhoV)
 {
+    /// <summary>The model's own critical temperature (CoolProp's), which Tc can lie below</summary>
+    public required double ModelTc { get; init; }
+
     public string Name => Prefix.ToLowerInvariant();
 
     // The same constants and arithmetic as the emitted <Prefix>Ancillary class, so the generator sees the bits the
@@ -43,6 +47,9 @@ internal sealed record FluidInfo(
             TModel.ReducingMolarDensity.SI,
             TModel.GasConstant.SI,
             TModel.TripleLiquid.MolarDensity.SI,
-            TModel.TripleVapor.MolarDensity.SI);
+            TModel.TripleVapor.MolarDensity.SI)
+        {
+            ModelTc = TModel.Critical.Temperature.SI,
+        };
     }
 }

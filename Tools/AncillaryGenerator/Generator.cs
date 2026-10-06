@@ -23,6 +23,7 @@ internal static class Generator<TModel> where TModel : struct, IHelmholtzModel<T
         var clock = Stopwatch.StartNew();
         FluidInfo f = FluidInfo.Of<TModel>();
         log.WriteLine(Inv($"{f.Prefix}: Tc = {f.Tc} K, Ttriple = {f.Ttriple} K, rhoc = {f.RhoC} mol/m3"));
+        f = DomeTracer<TModel>.AtEosCriticalPoint(f, log);
 
         Dome d = DomeTracer<TModel>.Trace(f, log);
         log.WriteLine(Inv($"  EOS critical pressure p(Tc, rhoc) = {d.PcEos:R} Pa; triple-point saturation pressure {d.P[0]:R} Pa (started from {d.Seed})"));

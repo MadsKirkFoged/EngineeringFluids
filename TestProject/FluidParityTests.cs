@@ -94,6 +94,15 @@ public sealed class FluidParityDefinition
     /// <summary>The relative agreement of GetSatPressure (both solve the dome against the same EOS)</summary>
     public double SaturationPressureTol { get; init; } = 1e-8;
 
+    /// <summary>
+    /// Where CoolProp's own saturation state is a reference: GetSatTemperature/GetSatPressure and Tsat are compared from
+    /// these temperatures and pressures on (default: from the triple point to 5 mK below Tc). Narrower for a fluid whose
+    /// CoolProp saturation is off the EOS's dome somewhere (isobutane: noisy near its triple point, splines near Tc).
+    /// </summary>
+    public double? SaturationCheckTmin { get; init; }
+    public double? SaturationCheckTmax { get; init; }
+    public double? SaturationCheckPmin { get; init; }
+
     /// <summary>A flash that does not apply to a state (e.g. a CoolProp gap the fluid's Known* tests pin)</summary>
     public Func<string, FluidParityState, bool>? Excluded { get; init; }
 
@@ -405,8 +414,9 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         // SharpFluids: 0 on the saturation lines, stale in single phase. A function of T only, but one that falls to 0 as
         // (1 - T/Tc)^n, so near Tc a 1e-13 difference in T is 1e-7 in sigma.
         new("SurfaceTension", s => s.Sigma, PropertyTol, 1e-9, s => s.Q is > 0 and < 1),
-        // SharpFluids: the state's own temperature below the triple-point pressure
-        new("Tsat", s => s.Tsat, StateTol, 1, s => s.P >= Setup.Ptriple),
+        // SharpFluids: the state's own temperature below the triple-point pressure (and compared only where CoolProp's
+        // saturation is a reference, see FluidParityDefinition.SaturationCheckPmin)
+        new("Tsat", s => s.Tsat, StateTol, 1, s => s.P >= (Setup.SaturationCheckPmin ?? Setup.Ptriple)),
     };
 
     // A two-phase density is v = vL + q (vV - vL): a quality that differs by 1e-9 moves the density of a state near q = 0
@@ -429,7 +439,13 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         if (c.Name is "Pressure" && sf.D > Setup.RhoCrit && Math.Abs(sf.P) < LiquidPressureFloor)
             return c.Tol * LiquidPressureFloor / Math.Max(Math.Abs(sf.P), c.Floor);
 
-        if (sf.Q is >= 0 and <= 1)
+        // Tsat is a function of that pressure: where it is not an input of the flash, a liquid's below the floor is not
+        // determined well enough for Tsat to be comparable (an HS flash of isobutane's liquid at 30 Pa: p 3e-5 apart)
+        if (c.Name is "Tsat" && sf.D > Setup.RhoCrit && Math.Abs(sf.P) < LiquidPressureFloor && Flashes[flash] is { } f && f.A != Input.P && f.B != Input.P)
+            return null;
+
+        // (SharpFluids' two-phase quality can be a rounding error outside [0, 1], as in the quality check below)
+        if (sf.Q is >= -1e-12 and <= 1 + 1e-12)
         {
             double qualityTerm = TwoPhaseQualityTol * sf.D * Math.Abs(1 / sf.GasD - 1 / sf.LiqD);
             if (c.Name is "Density")
@@ -620,9 +636,11 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         FluidParityDefinition d = Setup;
         var f = new Fluid(d.SharpFluids);
 
-        // From the triple-point pressure to 0.9999 Pc, and from the triple point to 5 mK below Tc
-        double[] pressures = Enumerable.Range(0, 30).Select(i => i == 0 ? d.Ptriple : Math.Exp(Math.Log(d.Ptriple) + i * (Math.Log(0.9999 * d.Pc) - Math.Log(d.Ptriple)) / 29)).ToArray();
-        double[] temperatures = Enumerable.Range(0, 30).Select(i => d.Ttriple + i * (d.Tc - 5e-3 - d.Ttriple) / 29).ToArray();
+        // From the triple-point pressure to 0.9999 Pc, and from the triple point to 5 mK below Tc (or the definition's
+        // SaturationCheck* range)
+        double p0 = d.SaturationCheckPmin ?? d.Ptriple, t0 = d.SaturationCheckTmin ?? d.Ttriple, t1 = d.SaturationCheckTmax ?? d.Tc - 5e-3;
+        double[] pressures = Enumerable.Range(0, 30).Select(i => i == 0 ? p0 : Math.Exp(Math.Log(p0) + i * (Math.Log(0.9999 * d.Pc) - Math.Log(p0)) / 29)).ToArray();
+        double[] temperatures = Enumerable.Range(0, 30).Select(i => t0 + i * (t1 - t0) / 29).ToArray();
         double[] tsat = pressures.Select(p => f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(p))!.Kelvins).ToArray();
         double[] psat = temperatures.Select(t => f.GetSatPressure(EngineeringUnits.Temperature.FromKelvins(t))!.Pascal).ToArray();
         double tAbove = f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(1.5 * d.Pc))!.Kelvins;
@@ -643,7 +661,7 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
     [TestMethod]
     public void Tsat_OfSinglePhaseStates_MatchesSharpFluids()
     {
-        List<FluidParityState> states = States.Where(s => !s.TwoPhase && s.P >= Setup.Ptriple && s.P < 0.999 * Setup.Pc && s.Region != Regions.RangeEdge).Take(40).ToList();
+        List<FluidParityState> states = States.Where(s => !s.TwoPhase && s.P >= (Setup.SaturationCheckPmin ?? Setup.Ptriple) && s.P < 0.999 * Setup.Pc && s.Region != Regions.RangeEdge).Take(40).ToList();
         Assert.IsTrue(states.Count > 10, $"only {states.Count} states");
         double[] expected = states.Select(s =>
         {
