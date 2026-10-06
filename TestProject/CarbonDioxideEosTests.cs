@@ -353,13 +353,14 @@ public class CarbonDioxideEosTests
             Console.WriteLine($"Tc - {gap:G2} K: p={sat.Psat.Pascal:R} Pa, rhoL={rhoL:R}, rhoV={rhoV:R} mol/m3");
 
             // a real dome, closing monotonically toward rhoc, and on the ancillary tables (fitted to the dome as traced by
-            // continuation; 5%-perturbed restarts re-converge to 1e-8 at 2^-22 = 73 microK below Tc)
+            // continuation; 5%-perturbed restarts re-converge to 1e-8 at 2^-22 = 73 microK below Tc, but only to 1.2e-5 at
+            // 2^-28 = 1.1 microK, where the dome itself is no better defined in double precision)
             Assert.IsTrue(rhoL > RhoCrit && rhoV < RhoCrit, $"at Tc - {gap} K");
             Assert.IsTrue(rhoL < prevL || prevL == 0, $"rhoL not closing at Tc - {gap} K");
             Assert.IsTrue(rhoV > prevV || prevV == double.MaxValue, $"rhoV not closing at Tc - {gap} K");
             double tableL = CarbonDioxideModel.BubbleDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter;
             double tableV = CarbonDioxideModel.DewDensity(Temperature.FromKelvin(T)).MolesPerCubicMeter;
-            double tol = gap >= 1e-4 ? 1e-7 : 5e-6;
+            double tol = gap >= 1e-4 ? 1e-7 : gap >= 1e-5 ? 5e-6 : 3e-5;
             Assert.AreEqual(tableL, rhoL, tol * tableL, $"rhoL vs the table at Tc - {gap} K");
             Assert.AreEqual(tableV, rhoV, tol * tableV, $"rhoV vs the table at Tc - {gap} K");
             prevL = rhoL;

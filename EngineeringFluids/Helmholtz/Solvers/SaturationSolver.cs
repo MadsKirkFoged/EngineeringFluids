@@ -12,7 +12,7 @@ public static class SaturationSolver
     Molarity RhomolarL,
     Molarity RhomolarV);
 
-    // Rigorous saturation solve: equal pressure + equal fugacity between the two branches,
+    // Rigorous saturation solve: equal pressure + equal Gibbs energy between the two branches,
     // damped Newton in log-density space u=ln(rhoV), w=ln(rhoL/rhoV). Unlike
     // UpdateTX/UpdatePX, this does NOT read rhoL/rhoV/Psat off a
     // pre-fitted ancillary curve - it solves the actual phase-equilibrium conditions against
@@ -58,13 +58,10 @@ public static class SaturationSolver
         // one iterate to the next (measured), so 1e-10 was not reliably reachable; 1e-9 is, and equals the old
         // tolerance at ~10 MPa.
         const double tolPRel = 1e-9;
-        // 1e-12 turned out unreachable at some low-T points: the
-        // residual settles at the floating-point noise floor (observed oscillating around
-        // ~1e-12 to 1e-6, never both below 1e-12 at once) once Newton has genuinely converged
-        // - du/dw were already ~1e-15, i.e. pure rounding noise, not real correction. 1e-10 is
-        // still far tighter than any practical need (ln(phi) resolved to 10 digits) and clears
-        // that floor everywhere tested. [benchmark-guided]
-        const double tolLnPhi = 1e-10;
+        // The Gibbs energy difference, in units of RT: g/RT resolved to 10 digits, far above its rounding noise (that of
+        // the liquid's Z = 1 + delta alphaR_delta, ~3e-14 for n-butane at its triple point; ModelLimits.LiquidLnPhiNoise,
+        // which bounds it, is at most 1.3e-12 for the fluids so far)
+        const double tolG = 1e-10;
         // Headroom over the measured noise of the EOS (the measurement is a maximum over 64 samples, not a bound)
         const double NoiseMargin = 4;
         // ln(rhoL/rhoV) below which the dome counts as narrow (rhoL/rhoV < 1.105, T within ~9 mK of Tc)
@@ -72,31 +69,37 @@ public static class SaturationSolver
 
         // T is fixed for the whole solve, so every tau-only factor of the residual Helmholtz terms is computed once
         // here (as in UpdatePT's density solve) and each iterate only evaluates the delta-dependent exponentials.
-        // The ideal part and the tau derivatives are not needed at all: p, ln(phi) and their density derivatives
-        // depend on alphaR and its delta derivatives only.
+        // The ideal part and the tau derivatives are not needed at all: p, the Gibbs energy difference and their density
+        // derivatives depend on alphaR and its delta derivatives only.
         double tau = (double)(TModel.ReducingTemperature / T);
         double logTau = Math.Log(tau);
         TModel isotherm = TModel.AtTau(tau, logTau);
         MolarEnergy RT = local.GasConstant * T;
 
-        // p, ln(phi), dp/drho and rho * d ln(phi)/drho at (T, rho) - the same formulas as HelmholtzFluid's properties
-        void Branch(Molarity rho, out Pressure p, out double lnphi, out MolarEnergy dpdrho, out double rhoDlnphi)
+        // p, dp/drho, and the part G = alphaR + delta alphaR_delta of g/RT that differs between the branches beyond
+        // ln(delta), with dG/d ln(rho), at (T, rho). The equilibrium condition is G_L - G_V + ln(rhoL/rhoV) = 0. (Equal
+        // ln(phi) is the same condition once the pressures are equal, but ln(phi) = G - ln(Z) carries the rounding of the
+        // liquid's tiny Z = 1 + delta alphaR_delta 1/Z times over: 2.7e-5 at n-butane's triple point, where Z = 4.7e-8,
+        // which left its saturation pressure 3e-5 off below 150 K.)
+        void Branch(Molarity rho, out Pressure p, out double g, out MolarEnergy dpdrho, out double dg)
         {
             double delta = (double)(rho / rhoReducing);
             isotherm.ResidualDelta(delta, out double ar, out double a1, out double a2);
 
-            double z = 1 + delta * a1;
-            p = rho * RT * z;
-            lnphi = ar + delta * a1 - Math.Log(z);
+            p = rho * RT * (1 + delta * a1);
+            g = ar + delta * a1;
             dpdrho = RT * (1.0 + 2.0 * delta * a1 + delta * delta * a2);
-            rhoDlnphi = delta * (2.0 * a1 + delta * a2 - (a1 + delta * a2) / z);
+            dg = delta * (2.0 * a1 + delta * a2);
         }
 
         // Newton runs in log-density space, so the logarithms are taken of the plain mol/m3 values.
         double u = Math.Log(rhoV.MolesPerCubicMeter);
         double w = Math.Log((double)(rhoL / rhoV));
 
-        int narrowPolish = 0;
+        // The narrow-dome polish (below): its steps, and the mean of its last FloorSamples iterates
+        int narrowPolish = 0, floorSamples = 0;
+        const int FloorSamples = 4;
+        double sumU = 0, sumW = 0;
         Molarity rhoMin = Molarity.FromMolesPerCubicMeter(1e-12);
         Molarity rhoMax = 10.0 * rhoRed;
 
@@ -105,27 +108,32 @@ public static class SaturationSolver
             rhoV = Molarity.FromMolesPerCubicMeter(Math.Exp(u));
             rhoL = Molarity.FromMolesPerCubicMeter(Math.Exp(u + w));
 
-            Branch(rhoV, out Pressure pV, out double lnphiV, out MolarEnergy dpV, out double rhoDlnphiV);
-            Branch(rhoL, out Pressure pL, out double lnphiL, out MolarEnergy dpL, out double rhoDlnphiL);
+            Branch(rhoV, out Pressure pV, out double gV, out MolarEnergy dpV, out double dgV);
+            Branch(rhoL, out Pressure pL, out double gL, out MolarEnergy dpL, out double dgL);
 
+            // ln(rhoL/rhoV) of the densities as evaluated, not w: exp(u + w) rounds u + w, and near Tc that ~1e-15 is
+            // amplified into the densities (it made them 2-10x noisier there than equal ln(phi) did)
             Pressure F1 = pL - pV;
-            double F2 = lnphiL - lnphiV;
+            double F2 = gL - gV + Math.Log((double)(rhoL / rhoV));
 
-            // Never tighter than the rounding noise of the liquid's p and ln(phi) (see ModelLimits.LiquidPressureNoise)
-            Pressure tolP = Pressure.Max(tolPRel * pV, NoiseMargin * ModelLimits<TModel>.LiquidPressureNoise * rhoL * RT);
-            double tolLn = Math.Max(tolLnPhi, NoiseMargin * ModelLimits<TModel>.LiquidLnPhiNoise / Math.Abs((double)(pL / (rhoL * RT))));
+            // Never tighter than the rounding noise of the liquid's p and G (see ModelLimits.LiquidPressureNoise), nor
+            // than the liquid pressure's resolution: rhoL = exp(u + w) moves in steps of one ulp of u + w, and pL by
+            // rhoL dp/drho times that - 4.5e-6 Pa at n-butane's triple point, 7e-6 of its 0.67 Pa
+            Pressure a12 = dpL * rhoL;
+            double lnRhoL = Math.Abs(u + w);
+            Pressure tolP = Pressure.Max(Pressure.Max(tolPRel * pV, NoiseMargin * ModelLimits<TModel>.LiquidPressureNoise * rhoL * RT),
+                NoiseMargin * (Math.BitIncrement(lnRhoL) - lnRhoL) * a12);
+            double tolGibbs = Math.Max(tolG, NoiseMargin * ModelLimits<TModel>.LiquidLnPhiNoise);
 
-            bool residualsConverged = F1.Abs() < tolP && Math.Abs(F2) < tolLn;
+            // The saturation pressure is the vapour's: the Gibbs condition pins it to the rounding of G, while the stiff
+            // liquid's pressure only agrees with it to within tolP
+            bool residualsConverged = F1.Abs() < tolP && Math.Abs(F2) < tolGibbs;
             if (residualsConverged && w > NarrowDome)
-            {
-                Pressure psat = 0.5 * (pL + pV);
-                return NonTrivial(new SatResult(T, psat, rhoL, rhoV), wAncillary);
-            }
+                return NonTrivial(new SatResult(T, pV, rhoL, rhoV), wAncillary);
 
             Pressure a11 = dpL * rhoL - dpV * rhoV;
-            Pressure a12 = dpL * rhoL;
-            double a21 = rhoDlnphiL - rhoDlnphiV;
-            double a22 = rhoDlnphiL;
+            double a21 = dgL - dgV;
+            double a22 = dgL + 1;
 
             Pressure det = a11 * a22 - a12 * a21;
             if (!det.HasValue() || det.Abs() < Pressure.FromPascal(1e-30))
@@ -137,28 +145,36 @@ public static class SaturationSolver
             double du = (double)((b1 * a22 - a12 * b2) / det);
             double dw = (double)((a11 * b2 - b1 * a21) / det);
 
-            // In a narrow dome (the last ~9 mK below Tc) p and ln(phi) are nearly flat across it, so converged residuals
-            // no longer pin the densities: they still left rhoL, rhoV ~1e-5 off 0.4 mK below Tc. There Newton keeps
-            // going until its width step is negligible - or, since that step bottoms out at the rounding noise of the
-            // ill-conditioned problem closer to Tc, for at most three more (quadratically converging) steps.
-            if (residualsConverged && (Math.Abs(dw) <= 1e-9 * w || ++narrowPolish > 3))
+            // In a narrow dome (the last ~9 mK below Tc) p and G are nearly flat across it, so converged residuals no
+            // longer pin the densities: they still left rhoL, rhoV ~1e-5 off 0.4 mK below Tc. There Newton keeps going
+            // until its width step is negligible - or, since that step bottoms out at the rounding noise of the
+            // ill-conditioned problem closer to Tc, for four more (quadratically converging) steps, whose last
+            // FloorSamples iterates scatter about the solution: their mean is the result. (Measured at 512 temperatures
+            // 1 microK - 10 mK below Tc per fluid: within 0.1 mK of Tc the mean is 1.5-2.4x closer to the dome traced by
+            // continuation than the last iterate - geometric mean of the deviations. More steps let the iterates drift
+            // toward the trivial root 1 microK below Tc.)
+            if (residualsConverged && Math.Abs(dw) <= 1e-9 * w)
+                return NonTrivial(new SatResult(T, pV, rhoL, rhoV), wAncillary);
+            if (residualsConverged && ++narrowPolish > 1)
             {
-                Pressure psat = 0.5 * (pL + pV);
-                return NonTrivial(new SatResult(T, psat, rhoL, rhoV), wAncillary);
+                sumU += u;
+                sumW += w;
+                if (++floorSamples == FloorSamples)
+                {
+                    u = sumU / FloorSamples;
+                    w = sumW / FloorSamples;
+                    rhoV = Molarity.FromMolesPerCubicMeter(Math.Exp(u));
+                    rhoL = Molarity.FromMolesPerCubicMeter(Math.Exp(u + w));
+                    Branch(rhoV, out pV, out _, out _, out _);
+                    return NonTrivial(new SatResult(T, pV, rhoL, rhoV), wAncillary);
+                }
             }
 
-            // The noise floor above varies from point to point (observed ~1e-12 at one T,
-            // ~1.7e-10 at another) - no fixed tolLnPhi clears it everywhere. Once Newton's own
-            // proposed correction is already negligible (~1e-15, pure rounding noise) while the
-            // pressure residual is genuinely converged, further iteration can only bounce
-            // between floating-point-adjacent values, never actually improving F2 - accept the
-            // current point rather than exhaust maxIts chasing a residual below the noise
-            // floor. [benchmark-guided]
+            // Once Newton's own proposed correction is negligible (~1e-15, pure rounding noise) while the pressure
+            // residual is converged, further iteration can only bounce between floating-point-adjacent values - accept
+            // the current point rather than exhaust maxIts chasing a residual below the noise floor. [benchmark-guided]
             if (F1.Abs() < tolP && Math.Abs(du) < 1e-11 && Math.Abs(dw) < 1e-11)
-            {
-                Pressure psat = 0.5 * (pL + pV);
-                return NonTrivial(new SatResult(T, psat, rhoL, rhoV), wAncillary);
-            }
+                return NonTrivial(new SatResult(T, pV, rhoL, rhoV), wAncillary);
 
             double lambda = 1.0;
             bool accepted = false;
@@ -238,10 +254,16 @@ public static class SaturationSolver
 
             // SolveAtT resolves Psat to ~1e-9 relative (its pressure tolerance), so asking for more only makes Newton
             // chase noise-sized steps (it did at ~8 kPa); 2e-9 still pins Tsat to ~1e-10 relative
-            // ...nor below the rounding noise of the saturation pressure itself (that of the liquid's ln(phi), see
-            // ModelLimits.LiquidLnPhiNoise: water's is ~5e-8 at its triple point)
-            double noiseRel = 4 * ModelLimits<TModel>.LiquidLnPhiNoise / (double)(p / (sat.RhomolarL * local.GasConstant * T));
+            // ...nor below the rounding noise of the saturation pressure itself (that of the liquid's G, see
+            // ModelLimits.LiquidLnPhiNoise)
+            double noiseRel = 4 * ModelLimits<TModel>.LiquidLnPhiNoise;
             if (f.Abs() <= Math.Max(2e-9, noiseRel) * p)
+                return new SatResult(sat.T, p, sat.RhomolarL, sat.RhomolarV);
+
+            // Below the EOS's own saturation pressure at the triple point the saturation state is the triple point: the
+            // tabulated triple-point pressure (CoolProp's p_triple, where the range starts) can lie under it - n-butane's
+            // 0.6656582 Pa is 1e-6 below the EOS's 0.6656589 Pa (ammonia's, water's and CO2's lie above theirs)
+            if (T == lowest && f > Pressure.Zero)
                 return new SatResult(sat.T, p, sat.RhomolarL, sat.RhomolarV);
 
             var L = new HelmholtzFluid<TModel> { Temperature = T, Density = sat.RhomolarL * M };

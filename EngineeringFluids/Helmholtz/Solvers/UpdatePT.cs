@@ -265,6 +265,13 @@ internal static partial class Update
             dpdrho_ = RT * (1.0 + 2.0 * delta * dDelta + delta * delta * dDelta2);
         }
 
+        // The rounding noise of the EOS pressure at rho, relative to pTarget (as in UpdateDP): a dense liquid's p = rho R T Z
+        // carries that of its tiny Z, rho R T times over. It exceeds the 1e-8 tolerance only for a liquid at a few Pa to a
+        // few kPa - n-butane below 150 K (1.8e-6 of 1 Pa at its triple point, where Newton used to bounce until the
+        // bisection fallback found a root of the unstable branch instead), water below 9.6 kPa - and is a no-op elsewhere.
+        UnknownUnit noisePerDensity = 4 * ModelLimits<TModel>.LiquidPressureNoise * RGas * T / pTarget;
+        double LiquidNoise(Molarity rho_) => (double)(rho_ * noisePerDensity);
+
         // Supercritical spans orders of magnitude in density between low-P (near-ideal-gas)
         // and high-P (liquid-like) states, and the single fixed guess (ideal gas, floored at
         // 0.5x critical density) is only close for a narrow slice of that range - a sweep
@@ -350,7 +357,7 @@ internal static partial class Update
             // density uncertain by 1e-8 p / (rho dp/drho) - 1e-4 a few mK from Tc, enough to make h(T) along an isobar noisy.
             // There the tolerance shrinks with the slope, keeping the density to ~1e-8; elsewhere it is unchanged.
             double stiffness = (double)(dpdrho * rho / pTarget);
-            double tolHere = stiffness < 0.1 ? tol * Math.Max(10 * stiffness, 1e-5) : tol;
+            double tolHere = stiffness < 0.1 ? tol * Math.Max(10 * stiffness, 1e-5) : Math.Max(tol, LiquidNoise(rho));
 
             if (Math.Abs(f) < tolHere)
             {
@@ -410,7 +417,7 @@ internal static partial class Update
 
             // The same slope-scaled tolerance as the Newton steps (near the critical point a 1e-8 pressure residual is not
             // a converged density)
-            if (Math.Abs(fMid) < (stiffMid < 0.1 ? tol * Math.Max(10 * stiffMid, 1e-5) : tol))
+            if (Math.Abs(fMid) < (stiffMid < 0.1 ? tol * Math.Max(10 * stiffMid, 1e-5) : Math.Max(tol, LiquidNoise(mid))))
             {
                 SetState(a, T, mid);
                 return mid;

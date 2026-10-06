@@ -94,6 +94,13 @@ public sealed class FluidParityDefinition
     /// <summary>The relative agreement of GetSatPressure (both solve the dome against the same EOS)</summary>
     public double SaturationPressureTol { get; init; } = 1e-8;
 
+    /// <summary>
+    /// The resolution (Pa) of CoolProp's saturation pressure where it is coarser than the tolerances: its two-phase
+    /// pressure is its liquid's, which near n-butane's triple point (0.67 Pa) it resolves to ~2e-6 Pa only. GetSatPressure,
+    /// GetSatTemperature (through dpsat/dT) and the pressure of two-phase states are compared to at least this.
+    /// </summary>
+    public double SaturationPressureNoise { get; init; }
+
     /// <summary>A flash that does not apply to a state (e.g. a CoolProp gap the fluid's Known* tests pin)</summary>
     public Func<string, FluidParityState, bool>? Excluded { get; init; }
 
@@ -419,6 +426,15 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
     // The relative tolerance of check c, or null to skip it
     private static double? Tolerance(Check c, string flash, FluidParityState state, Snapshot sf)
     {
+        double? tol = BaseTolerance(c, flash, state, sf);
+        // CoolProp's two-phase pressure is its liquid's, resolved to SaturationPressureNoise only
+        if (tol is double t && c.Name is "Pressure" && state.TwoPhase && Setup.SaturationPressureNoise > 0)
+            return Math.Max(t, Setup.SaturationPressureNoise / Math.Max(Math.Abs(sf.P), c.Floor));
+        return tol;
+    }
+
+    private static double? BaseTolerance(Check c, string flash, FluidParityState state, Snapshot sf)
+    {
         if (Setup.Tolerance?.Invoke(flash, state, c.Name) is double own)
             return own;
 
@@ -429,7 +445,9 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         if (c.Name is "Pressure" && sf.D > Setup.RhoCrit && Math.Abs(sf.P) < LiquidPressureFloor)
             return c.Tol * LiquidPressureFloor / Math.Max(Math.Abs(sf.P), c.Floor);
 
-        if (sf.Q is >= 0 and <= 1)
+        // (as in the comparison: a two-phase quality a rounding error outside [0, 1] is the saturation line - CoolProp's
+        // PH and PS give -8e-17 for n-butane's saturated liquid at 11 Pa, where vV/vL is 1.5e6)
+        if (sf.Q is >= -1e-12 and <= 1 + 1e-12)
         {
             double qualityTerm = TwoPhaseQualityTol * sf.D * Math.Abs(1 / sf.GasD - 1 / sf.LiqD);
             if (c.Name is "Density")
@@ -498,8 +516,11 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
             // Quality: SharpFluids' sentinels mean single phase. A state on a saturation line may be called saturated
             // (q = 0/1, or within 1e-9 of it) by one system and single-phase by the other - the same physical state,
             // whose T, p, rho, h and s are still compared below.
-            // (SharpFluids' "two-phase" quality can be a rounding error outside [0, 1]: -3e-13 is the saturated liquid)
-            double sfQ = sf.Q is >= -1e-12 and <= 1 + 1e-12 ? Math.Clamp(sf.Q, 0, 1) : -1;
+            // (SharpFluids' "two-phase" quality can be a rounding error outside [0, 1]: -3e-13 is the saturated liquid; and
+            // a quality in [0, 1] with a single-phase label is a sentinel too: CoolProp's DT flash gives q = 1 with phase Gas
+            // for n-butane's saturated vapour 1 K below Tc)
+            bool sfSinglePhaseLabel = (Phases)sf.Phase is Phases.Gas or Phases.Liquid or Phases.Supercritical or Phases.SupercriticalGas or Phases.SupercriticalLiquid;
+            double sfQ = sf.Q is >= -1e-12 and <= 1 + 1e-12 && !sfSinglePhaseLabel ? Math.Clamp(sf.Q, 0, 1) : -1;
             double twoPhaseQ = sfQ == -1 ? ef.Q : sfQ;
             bool boundaryAmbiguity = (sfQ == -1) != (ef.Q == -1) && (state.OnSaturationLine || twoPhaseQ <= 1e-9 || twoPhaseQ >= 1 - 1e-9);
             if (!boundaryAmbiguity)
@@ -630,9 +651,19 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
 
         IEngineeringFluid e = d.Create();
         for (int i = 0; i < pressures.Length; i++)
-            Assert.AreEqual(tsat[i], e.GetSatTemperature(Pressure.FromPascal(pressures[i])).Kelvin, 1e-8 * tsat[i], $"Tsat at {pressures[i]} Pa");
+        {
+            // CoolProp's pressure noise as a temperature: over dpsat/dT
+            double tol = 1e-8 * tsat[i];
+            if (d.SaturationPressureNoise > 0)
+            {
+                double t = Math.Max(tsat[i], d.Ttriple);
+                double dpdT = (e.GetSatPressure(Temperature.FromKelvin(t + 1e-3)).Pascal - e.GetSatPressure(Temperature.FromKelvin(t)).Pascal) / 1e-3;
+                tol = Math.Max(tol, d.SaturationPressureNoise / dpdT);
+            }
+            Assert.AreEqual(tsat[i], e.GetSatTemperature(Pressure.FromPascal(pressures[i])).Kelvin, tol, $"Tsat at {pressures[i]} Pa");
+        }
         for (int i = 0; i < temperatures.Length; i++)
-            Assert.AreEqual(psat[i], e.GetSatPressure(Temperature.FromKelvin(temperatures[i])).Pascal, d.SaturationPressureTol * psat[i], $"psat at {temperatures[i]} K");
+            Assert.AreEqual(psat[i], e.GetSatPressure(Temperature.FromKelvin(temperatures[i])).Pascal, Math.Max(d.SaturationPressureTol * psat[i], d.SaturationPressureNoise), $"psat at {temperatures[i]} K");
 
         // Both: above the critical point the critical values
         Assert.AreEqual(tAbove, e.GetSatTemperature(Pressure.FromPascal(1.5 * d.Pc)).Kelvin);
