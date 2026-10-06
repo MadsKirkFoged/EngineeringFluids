@@ -102,12 +102,15 @@ public sealed class FluidParityDefinition
     public double SaturationPressureNoise { get; init; }
 
     /// <summary>
-    /// The highest temperature and pressure GetSatPressure and GetSatTemperature are compared at (defaults: 5 mK below
-    /// Tc and 0.9999 Pc) - lower for a fluid whose CoolProp saturation stops solving the dome below Tc (R134a's
-    /// critical-region splines)
+    /// The range GetSatPressure and GetSatTemperature are compared over (defaults: the triple point to 5 mK below Tc, the
+    /// triple-point pressure to 0.9999 Pc). Narrower for a fluid whose CoolProp saturation is not resolved at an end:
+    /// propane's cold end (its QT pressure carries the liquid's rounding), R134a's critical-region splines below Tc. The
+    /// fluid's Known* tests pin what CoolProp does outside.
     /// </summary>
-    public double SaturationHelperTmax { get; init; } = double.NaN;
-    public double SaturationHelperPmax { get; init; } = double.NaN;
+    public double? SaturationHelperTmin { get; init; }
+    public double? SaturationHelperTmax { get; init; }
+    public double? SaturationHelperPmin { get; init; }
+    public double? SaturationHelperPmax { get; init; }
 
     /// <summary>A flash that does not apply to a state (e.g. a CoolProp gap the fluid's Known* tests pin)</summary>
     public Func<string, FluidParityState, bool>? Excluded { get; init; }
@@ -468,8 +471,9 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
     // SharpFluids' quality as a two-phase quality in [0, 1], or -1 for single phase, the same for the comparison and the
     // tolerances: its "two-phase" quality can be a rounding error outside [0, 1] (-3e-13 is the saturated liquid; its PH
     // and PS give -8e-17 for n-butane's saturated liquid at 11 Pa, where vV/vL is 1.5e6), and a quality in [0, 1] with a
-    // single-phase label is a sentinel too: on a saturation line its DT flash reports a single-phase state (Phase Gas)
-    // with quality 1 (R134a; n-butane's saturated vapour 1 K below Tc)
+    // single-phase label is a sentinel too: CoolProp's phase determination after a DT, DH or DS flash labels vapour just
+    // outside the dome (q > 1) gas and sets q = 1 (R134a and propane on the saturation line; n-butane's saturated vapour
+    // 1 K below Tc)
     private static double SharpFluidsQuality(Snapshot sf)
         => sf.Q is >= -1e-12 and <= 1 + 1e-12 && (Phases)sf.Phase is not (Phases.Liquid or Phases.Gas or Phases.Supercritical
             or Phases.SupercriticalGas or Phases.SupercriticalLiquid) ? Math.Clamp(sf.Q, 0, 1) : -1;
@@ -652,11 +656,11 @@ public abstract class FluidParityTests<TSelf> where TSelf : IFluidParity
         FluidParityDefinition d = Setup;
         var f = new Fluid(d.SharpFluids);
 
-        // From the triple-point pressure to 0.9999 Pc, and from the triple point to 5 mK below Tc (or the definition's limits)
-        double pMax = double.IsNaN(d.SaturationHelperPmax) ? 0.9999 * d.Pc : d.SaturationHelperPmax;
-        double tMax = double.IsNaN(d.SaturationHelperTmax) ? d.Tc - 5e-3 : d.SaturationHelperTmax;
-        double[] pressures = Enumerable.Range(0, 30).Select(i => i == 0 ? d.Ptriple : Math.Exp(Math.Log(d.Ptriple) + i * (Math.Log(pMax) - Math.Log(d.Ptriple)) / 29)).ToArray();
-        double[] temperatures = Enumerable.Range(0, 30).Select(i => d.Ttriple + i * (tMax - d.Ttriple) / 29).ToArray();
+        // From the triple-point pressure to 0.9999 Pc, and from the triple point to 5 mK below Tc (or the definition's range)
+        double pLow = d.SaturationHelperPmin ?? d.Ptriple, tLow = d.SaturationHelperTmin ?? d.Ttriple;
+        double pMax = d.SaturationHelperPmax ?? 0.9999 * d.Pc, tMax = d.SaturationHelperTmax ?? d.Tc - 5e-3;
+        double[] pressures = Enumerable.Range(0, 30).Select(i => i == 0 ? pLow : Math.Exp(Math.Log(pLow) + i * (Math.Log(pMax) - Math.Log(pLow)) / 29)).ToArray();
+        double[] temperatures = Enumerable.Range(0, 30).Select(i => tLow + i * (tMax - tLow) / 29).ToArray();
         double[] tsat = pressures.Select(p => f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(p))!.Kelvins).ToArray();
         double[] psat = temperatures.Select(t => f.GetSatPressure(EngineeringUnits.Temperature.FromKelvins(t))!.Pascal).ToArray();
         double tAbove = f.GetSatTemperature(EngineeringUnits.Pressure.FromPascal(1.5 * d.Pc))!.Kelvins;

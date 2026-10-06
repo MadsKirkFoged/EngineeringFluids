@@ -249,11 +249,10 @@ public class WaterEosTests
     // ------------------------------------------------------------------
     // (e) SolveAtT against CoolProp's QT flash, and how close to Tc it converges
     // ------------------------------------------------------------------
-    // Below ~322 K SolveAtT fails at some temperatures ("did not converge"): its pressure tolerance, 1e-9 of psat, is
-    // 6e-7 Pa at the triple point, while the liquid branch's pressure rho*R*T*(1 + delta*alphaR_delta) carries ~3e-5 Pa
-    // of rounding there (Z = 5e-6 is the difference of terms of order 100; CoolProp's own evaluation: ~5e-4 Pa). That is
-    // a limit of the solver's tolerance for a fluid this stiff, not of the EOS - those temperatures are counted and
-    // skipped here; the others must match.
+    // The liquid branch's pressure rho*R*T*(1 + delta*alphaR_delta) carries ~3e-5 Pa of rounding at the triple point
+    // (Z = 5e-6 is the difference of terms of order 100; CoolProp's own evaluation: ~5e-4 Pa), 50 times SolveAtT's 1e-9 of
+    // psat; its pressure tolerance never goes below that noise (ModelLimits.LiquidPressureNoise), so it converges at
+    // every temperature.
     [TestMethod]
     public void SolveAtT_MatchesCoolProp_FromTheTriplePointToNearTc()
     {
@@ -305,9 +304,9 @@ public class WaterEosTests
 
         Assert.AreEqual(0, failed, $"{failed} failures, up to {highestFailure} K");
 
-        // Below 640 K: psat is limited by the rounding of the liquid's ln(phi) (4.5e-8 at the triple point; CoolProp's own QT and
-        // TS flashes disagree by 4.9e-8 there, and SolveAtT's tolerance never goes below 4x that noise), and of its pressure (3e-5 Pa of 600 Pa at the triple
-        // point, on both sides); close to Tc the dome is ill-conditioned for both solvers
+        // Below 640 K: CoolProp's psat carries the rounding of its liquid's pressure (3e-5 Pa of 600 Pa at the triple point;
+        // its QT flash reports the mean of the two phases' pressures, and its own QT and TS flashes disagree by 4.9e-8 there);
+        // SolveAtT's is the vapor's (1.1e-7 apart at 278 K). Close to Tc the dome is ill-conditioned for both solvers.
         double[,] tolerance = { { 2.5e-7, 1e-9, 5e-9 }, { 1e-8, 3e-6, 3e-6 } };
         for (int region = 0; region < 2; region++)
         {

@@ -86,10 +86,16 @@ internal static partial class Update
             fhi = fBeyond;
         }
 
-        // A target at the triple point is that end of the bracket
+        // A target at the triple point is that end of the bracket - and one at the top end, too (propane's corner at 650 K
+        // and 1 GPa lands a rounding error short of it, and 1.5 x 650 K at that entropy is beyond the EOS's densities)
         if (Math.Abs(flo) <= 1e-9)
         {
             Residual(lo);
+            return;
+        }
+        if (Math.Abs(fhi) <= 1e-9)
+        {
+            Residual(hi);
             return;
         }
 

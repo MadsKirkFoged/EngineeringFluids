@@ -59,8 +59,8 @@ public static class SaturationSolver
         // tolerance at ~10 MPa.
         const double tolPRel = 1e-9;
         // The Gibbs energy difference, in units of RT: g/RT resolved to 10 digits, far above its rounding noise (that of
-        // the liquid's Z = 1 + delta alphaR_delta, ~3e-14 for n-butane at its triple point; ModelLimits.LiquidLnPhiNoise,
-        // which bounds it, is at most 1.3e-12 for the fluids so far)
+        // the liquid's G = alphaR + delta alphaR_delta, whose delta alphaR_delta carries the absolute rounding of the
+        // liquid's Z = 1 + delta alphaR_delta: ModelLimits.LiquidPressureNoise, ~3e-14 for n-butane at its triple point)
         const double tolG = 1e-10;
         // Headroom over the measured noise of the EOS (the measurement is a maximum over 64 samples, not a bound)
         const double NoiseMargin = 4;
@@ -119,11 +119,13 @@ public static class SaturationSolver
             // Never tighter than the rounding noise of the liquid's p and G (see ModelLimits.LiquidPressureNoise), nor
             // than the liquid pressure's resolution: rhoL = exp(u + w) moves in steps of one ulp of u + w, and pL by
             // rhoL dp/drho times that - 4.5e-6 Pa at n-butane's triple point, 7e-6 of its 0.67 Pa
+            // (R134a's 390 Pa at its triple point, where one ulp of ln(rhoL) ~ 9.7 moves pL by 2.5e-6 Pa, more than 1e-9 psat;
+            // propane's 0.17 mPa, Z_L = 1.5e-11, where it is 0.12 psat: there the Gibbs condition alone pins the solution).
+            // Without this floor Newton stepped back and forth between two iterates astride the root.
             Pressure a12 = dpL * rhoL;
-            double lnRhoL = Math.Abs(u + w);
             Pressure tolP = Pressure.Max(Pressure.Max(tolPRel * pV, NoiseMargin * ModelLimits<TModel>.LiquidPressureNoise * rhoL * RT),
-                NoiseMargin * (Math.BitIncrement(lnRhoL) - lnRhoL) * a12);
-            double tolGibbs = Math.Max(tolG, NoiseMargin * ModelLimits<TModel>.LiquidLnPhiNoise);
+                NoiseMargin * Ulp(u + w) * a12);
+            double tolGibbs = Math.Max(tolG, NoiseMargin * ModelLimits<TModel>.LiquidPressureNoise);
 
             // The saturation pressure is the vapour's: the Gibbs condition pins it to the rounding of G, while the stiff
             // liquid's pressure only agrees with it to within tolP
@@ -256,16 +258,16 @@ public static class SaturationSolver
             Pressure f = sat.Psat - p;
 
             // SolveAtT resolves Psat to ~1e-9 relative (its pressure tolerance), so asking for more only makes Newton
-            // chase noise-sized steps (it did at ~8 kPa); 2e-9 still pins Tsat to ~1e-10 relative
-            // ...nor below the rounding noise of the saturation pressure itself (that of the liquid's G, see
-            // ModelLimits.LiquidLnPhiNoise)
-            double noiseRel = 4 * ModelLimits<TModel>.LiquidLnPhiNoise;
-            if (f.Abs() <= Math.Max(2e-9, noiseRel) * p)
+            // chase noise-sized steps (it did at ~8 kPa); 2e-9 still pins Tsat to ~1e-10 relative. (Psat is the vapour's
+            // pressure, which carries none of the liquid's rounding noise.)
+            if (f.Abs() <= 2e-9 * p)
                 return new SatResult(sat.T, p, sat.RhomolarL, sat.RhomolarV);
 
             // Below the EOS's own saturation pressure at the triple point the saturation state is the triple point: the
             // tabulated triple-point pressure (CoolProp's p_triple, where the range starts) can lie under it - n-butane's
-            // 0.6656582 Pa is 1e-6 below the EOS's 0.6656589 Pa (ammonia's, water's and CO2's lie above theirs)
+            // 0.6656582 Pa is 1e-6 below the EOS's 0.6656589 Pa, propane's 1.2e-3 below (ammonia's, water's and CO2's lie
+            // above theirs). The dome then lies below the triple-point temperature, outside the model's range; the
+            // ancillary tables have the triple point's state there too.
             if (T == lowest && f > Pressure.Zero)
                 return new SatResult(sat.T, p, sat.RhomolarL, sat.RhomolarV);
 
@@ -280,7 +282,7 @@ public static class SaturationSolver
             if (step.Abs() <= Temperature.FromKelvin(1e-10))
             {
                 SatResult last = local.SolveAtT(T);
-                if ((last.Psat - p).Abs() <= Math.Max(1e-8, noiseRel) * p)
+                if ((last.Psat - p).Abs() <= 1e-8 * p)
                     return new SatResult(last.T, p, last.RhomolarL, last.RhomolarV);
                 break;
             }

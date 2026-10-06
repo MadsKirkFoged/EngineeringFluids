@@ -276,7 +276,10 @@ internal static partial class Update
         // The rounding noise of the EOS pressure at rho, relative to pTarget (as in UpdateDP): a dense liquid's p = rho R T Z
         // carries that of its tiny Z, rho R T times over. It exceeds the 1e-8 tolerance only for a liquid at a few Pa to a
         // few kPa - n-butane below 150 K (1.8e-6 of 1 Pa at its triple point, where Newton used to bounce until the
-        // bisection fallback found a root of the unstable branch instead), water below 9.6 kPa - and is a no-op elsewhere.
+        // bisection fallback found a root of the unstable branch instead), propane and isobutane liquid at 1 Pa (which
+        // failed to bracket or threw), water below 9.6 kPa - and is a no-op elsewhere. (ModelLimits.LiquidPressureNoise is
+        // measured over neighbouring densities, so it includes the pressure step of one ulp of the density, rho dp/drho
+        // 2^-52: the two agree to within 15% for ammonia, n-butane, R134a and propane; water's evaluation noise is 55x it.)
         UnknownUnit noisePerDensity = 4 * ModelLimits<TModel>.LiquidPressureNoise * RGas * T / pTarget;
         double LiquidNoise(Molarity rho_) => (double)(rho_ * noisePerDensity);
 
@@ -454,7 +457,7 @@ internal static partial class Update
         // bracket held a discontinuity (e.g. NaN from the EOS) rather than a root - never return that silently.
         Molarity last = 0.5 * (lo + hi);
         SetState(a, T, last);
-        if (!(Math.Abs(Resid(a.Pressure, pTarget)) <= 1e-6))
+        if (!(Math.Abs(Resid(a.Pressure, pTarget)) <= Math.Max(1e-6, LiquidNoise(last))))
             throw new InvalidOperationException($"UpdatePT: density bisection did not converge. T={T.Kelvin} K, P={pTarget.Pascal} Pa.");
         return last;
 
