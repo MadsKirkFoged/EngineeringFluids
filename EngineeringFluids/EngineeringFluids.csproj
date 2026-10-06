@@ -31,7 +31,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="EngineeringUnits.Fast" Version="2.2.149" />
+    <PackageReference Include="EngineeringUnits.Fast" Version="2.2.154" />
     <PackageReference Include="Kolbe.LitMath" Version="0.7.0" />
   </ItemGroup>
 </Project>

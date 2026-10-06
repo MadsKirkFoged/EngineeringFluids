@@ -118,7 +118,7 @@ brine.UpdatePH(Pressure.FromBar(2), Enthalpy.FromKilojoulePerKilogram(40));
 IEngineeringFluid meg = EngineeringFluid.CreateBrine("MEG", 0.25);   // or Create("INCOMP::MEG[0.25]"), Create("MEG-25%")
 ```
 
-The results are CoolProp 6.4.2dev's: the same polynomials evaluated with the same operations (`UpdatePT` agrees to
+The results are CoolProp's (8.0.0, as SharpFluids 3.0.518 ships it): the same polynomials evaluated with the same operations (`UpdatePT` agrees to
 the last bit, `UpdatePH` to a few), more than 100 times faster than CoolProp itself. As in CoolProp the liquid is
 incompressible (its density does not depend on pressure), `Cv` equals `Cp`, and enthalpy and entropy are zero at
 20 °C and 101325 Pa. The updates are `UpdatePT`, `UpdatePH`, `UpdatePS` and `UpdateDP`; a state below the freezing
@@ -144,8 +144,9 @@ costs no speed.
 
 A fluid CoolProp describes with the generic terms (power, Gaussian and non-analytic residual terms; lead, log-tau,
 power, Planck-Einstein and enthalpy/entropy-offset ideal-gas terms; Simon or polynomial melting lines) is added by
-machine, from the fluid file of the CoolProp version EngineeringFluids matches (6.4.2dev, as SharpFluids 3.0.510 ships
-it). For n-butane, with the fluid files in `<json dir>`:
+machine, from the fluid file of the CoolProp version EngineeringFluids matches (8.0.0, as SharpFluids 3.0.518 ships
+it; dump the files - and the critical point CoolProp reports, `<fluid>.critical.json` - from its DLL). For n-butane,
+with the fluid files in `<json dir>`:
 
 ```
 dotnet run Tools/TransportCodegen.cs -- <json dir> EngineeringFluids/Transport n-Butane:NButaneTransport
@@ -162,10 +163,8 @@ the generic terms against CoolProp before the fluid is even generated.
 
 Check the generator's report before wiring the tables in. Two things it handles on its own:
 
-- Where CoolProp's tabulated critical point is not the equation of state's own (R134a's is 1.97 mK below it, propane's
-  9 microkelvin; isobutane's 7 mK above the end of its dome), the dome is traced to and the tables close at the EOS's
-  critical point. The library still uses CoolProp's Tc, as CoolProp does; where the dome ends below it (isobutane)
-  there is no saturation state in between, and `GetSatPressure` returns the critical pressure there.
+- The critical point is the equation of state's own, as CoolProp 8 reports it (located on the EOS: R134a's is 1.97 mK
+  above the tabulated one, propane's 9 microkelvin, isobutane's 7 mK below), and the tables close there.
 - Near the triple point of a light hydrocarbon the saturated liquid's compressibility is tiny (n-butane 5e-8,
   isobutane 2e-9, propane 1.5e-11), so its pressure carries the rounding of the EOS. The saturation solver solves for equal Gibbs energy and takes the
   saturation pressure from the vapour, and its tolerances never go below the liquid's rounding noise.
