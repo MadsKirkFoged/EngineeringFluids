@@ -85,12 +85,13 @@ public interface IEngineeringFluid
     void UpdateDS(Density density, SpecificEntropy entropy);
 }
 
-/// <summary>Creates fluids by name, for code that picks the fluid at runtime.</summary>
-public static class EngineeringFluid
+/// <summary>Creates fluids by name, for code that picks the fluid at runtime (brines: EngineeringFluid.Brines.cs).</summary>
+public static partial class EngineeringFluid
 {
     /// <summary>
     /// A new state of the fluid called <paramref name="name"/>: CoolProp's name for it or a common alias, ignoring case
-    /// (e.g. "Ammonia", "R717", "NH3", "Water", "H2O"). False when this library does not have that fluid.
+    /// (e.g. "Ammonia", "R717", "NH3", "Water", "H2O"), or a brine with its mass fraction the way CoolProp writes it
+    /// ("INCOMP::MPG[0.3]", "MPG-30%"; see <see cref="TryCreateBrine"/>). False when this library does not have that fluid.
     /// </summary>
     public static bool TryCreate(string? name, [NotNullWhen(true)] out IEngineeringFluid? fluid)
     {
@@ -101,6 +102,7 @@ public static class EngineeringFluid
             "CARBONDIOXIDE" or "R744" or "CO2" => new CarbonDioxide(),
             _ => null,
         };
+        fluid ??= BrineFromName(name); // "INCOMP::MPG[0.3]", "MPG-30%" (EngineeringFluid.Brines.cs)
         return fluid is not null;
     }
 
@@ -108,7 +110,7 @@ public static class EngineeringFluid
     public static IEngineeringFluid Create(string name)
         => TryCreate(name, out IEngineeringFluid? fluid)
             ? fluid
-            : throw new ArgumentException($"EngineeringFluids has no fluid called '{name}'. Available: {string.Join(", ", Names)}.", nameof(name));
+            : throw new ArgumentException($"EngineeringFluids has no fluid called '{name}'. Available: {string.Join(", ", Names)}; brines, with a mass fraction: {string.Join(", ", BrineNames)} (\"MPG[0.3]\", or CreateBrine(\"MPG\", 0.3)).", nameof(name));
 
     /// <summary>Whether <see cref="TryCreate"/> knows <paramref name="name"/></summary>
     public static bool IsSupported(string? name) => TryCreate(name, out _);
