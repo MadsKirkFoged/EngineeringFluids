@@ -6,6 +6,11 @@ by CoolProp name through `EngineeringFluid.TryCreate`, so adding a fluid to Engi
 update in SharpFluids. Fluids are opt-in per name (`Fluid.UseEngineeringFluidsFor`, Ammonia on by default);
 `UseEngineeringFluidsForAmmonia` stays as a shim.
 
+The SharpFluids `FluidList` entries this covers today (HEOS `InternalName` in brackets): Ammonia / R717 (AMMONIA),
+Water (WATER), CO2 (CARBONDIOXIDE), R134a (R134A), nPropane (N-PROPANE), R600 / nButane (N-BUTANE), R600a / IsoButane
+(ISOBUTANE). Each has a parity suite against SharpFluids 3.0.510 in `TestProject/<Fluid>ParityTests.cs`, with the
+CoolProp/SharpFluids defects it found pinned in `Known*` tests - check those before switching a fluid on.
+
 ## Brines (INCOMP MPG / MEG) - not in the proposal file yet
 
 EngineeringFluids has propylene glycol - water (`PropyleneGlycolAqueous`, CoolProp `INCOMP::MPG`) and ethylene
