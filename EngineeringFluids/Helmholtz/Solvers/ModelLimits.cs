@@ -13,6 +13,9 @@ internal static class ModelLimits<TModel> where TModel : struct, IHelmholtzModel
     /// </summary>
     internal static readonly Temperature DensestLiquidTemperature = FindDensestLiquidTemperature();
 
+    /// <summary>Whether the liquid has a density maximum above the triple point (water), below which its entropy rises with pressure</summary>
+    internal static readonly bool HasDensityMaximum = DensestLiquidTemperature > TModel.TripleLiquid.Temperature;
+
     /// <summary>
     /// Where the saturation dome ends: the critical temperature - or, for an EOS whose own critical point lies below the one
     /// the model states (isobutane: its isotherms have no loop from 407.81 K up, CoolProp's Tc is 407.817 K), the EOS's,

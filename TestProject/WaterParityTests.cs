@@ -37,7 +37,8 @@ namespace TestProject;
 //  - Near the density maximum (0-10 C) the entropy hardly depends on pressure ((dp/ds)_T up to 6e7 Pa per J/kg/K), so
 //    CoolProp's TS flash, converged in s, leaves the pressure up to ~2e-5 off: there the pressure - and the enthalpy and
 //    Tsat that follow from it - are compared with IllConditionedPressureTol.
-//  - HS is compared against SharpFluids above HsLiquidTmin only (below it, see WaterDensityMaximumTests).
+//  - A liquid's (h, s) fix its pressure only as well as the enthalpy is met (dh = v dp along the isentrope), and CoolProp's
+//    HS misses h by up to 1.1e-8: HS pressures of liquid are compared allowing for both systems' misses (LoosePressure).
 //  - DP of liquid colder than the temperature of maximum density has two roots and CoolProp takes the warm one: that
 //    band has its own test (WaterDensityMaximumTests.UpdateDP_NearTheDensityMaximum_GivesTheSameRootAsCoolProp).
 // What CoolProp 6.4 did and 8 no longer does (the *_MatchesCoolProp tests below): its PT flash failed between 0.9999 x
@@ -58,11 +59,6 @@ public class WaterParityTests
 
     // The density-maximum band: liquid from the triple point to 10 C
     internal const double ColdLiquidTmax = 283.15;
-
-    // HS of liquid is compared from here up. (CoolProp 6.4's HS flash needed 1-3 s per call for liquid below it, and mostly
-    // failed there; CoolProp 8's takes a millisecond and meets the input, but near the density maximum (h, s) fix the
-    // pressure as loosely as (T, s) do)
-    private const double HsLiquidTmin = 450.0;
 
     internal static class Regions
     {
@@ -292,7 +288,7 @@ public class WaterParityTests
         new Flash("TS", (f, s) => f.UpdateTS(T(s), S(s)), (w, s) => w.UpdateTS(Temperature.FromKelvin(s.T), SpecificEntropy.FromJoulePerKilogramKelvin(s.S)),
             Input.T, Input.S, _ => true),
         new Flash("HS", (f, s) => f.UpdateHS(H(s), S(s)), (w, s) => w.UpdateHS(Enthalpy.FromJoulePerKilogram(s.H), SpecificEntropy.FromJoulePerKilogramKelvin(s.S)),
-            Input.H, Input.S, s => !(s.LiquidLike && s.T < HsLiquidTmin)),
+            Input.H, Input.S, _ => true),
     }.ToDictionary(f => f.Name);
 
     // Every (update, region) pair with at least one state
@@ -370,20 +366,38 @@ public class WaterParityTests
     // too (1 + delta alphaR_delta there, not p/(rho R T)), and inside the dome that can be anything, negative included
     private static readonly HashSet<string> BulkProperties = new() { "Cp", "Cv", "DynamicViscosity", "Conductivity", "Prandtl", "Compressibility" };
 
+    // A liquid's (h, s) fix its pressure only through dh = v dp along the isentrope, so an HS flash's pressure is as good
+    // as the enthalpy it meets: CoolProp 8's lands up to 1.1e-8 off h on the saturated-liquid line (13 kPa: 2.4 Pa off p),
+    // Water's within 1e-9 of max(|h|, 0.01 R Tc / M). The pressure, and Tsat, are compared allowing rho times both misses.
+    private const double HsEnthalpyTol = 1e-9;
+
+    // The pressure difference an ill-conditioned flash of a liquid leaves (TS near the density maximum, HS), or null
+    private static double? LoosePressure(string flash, State state, Snapshot sf, Snapshot ef)
+    {
+        if (flash == "TS" && state.LiquidLike && state.T <= ColdLiquidTmax)
+            return IllConditionedPressureTol * Math.Abs(sf.P);
+        if (flash == "HS" && state.LiquidLike)
+        {
+            double hFloor = 0.01 * WaterModel.GasConstant.JoulePerMoleKelvin / WaterModel.MolarMass.KilogramPerMole * Tc;
+            double dh = Math.Abs(sf.H - state.H) + Math.Abs(ef.H - state.H) + HsEnthalpyTol * Math.Max(Math.Abs(state.H), hFloor);
+            return sf.D * dh;
+        }
+        return null;
+    }
+
     // The relative tolerance of check c, or null to skip it
-    private static double? Tolerance(Check c, string flash, State state, Snapshot sf)
+    private static double? Tolerance(Check c, string flash, State state, Snapshot sf, Snapshot ef)
     {
         bool isState = c.Tol == StateTol;
         if (state.Region == Regions.NearCritical)
             return isState ? NearCriticalStateTol : NearCriticalPropertyTol;
 
-        if (flash == "TS" && state.LiquidLike && state.T <= ColdLiquidTmax)
+        if (LoosePressure(flash, state, sf, ef) is double dp)
         {
-            double dp = IllConditionedPressureTol * Math.Abs(sf.P);
             switch (c.Name)
             {
                 case "Pressure":
-                    return IllConditionedPressureTol;
+                    return c.Tol + dp / Math.Abs(sf.P);
                 case "Enthalpy" or "InternalEnergy":
                     return c.Tol + dp / sf.D / Math.Max(Math.Abs(c.Get(sf)), c.Floor);
                 case "Tsat" when sf.P >= Ptriple:
@@ -397,9 +411,13 @@ public class WaterParityTests
         if (c.Name is "Pressure" && sf.D > 322.0 && Math.Abs(sf.P) < LiquidPressureFloor)
             return c.Tol * LiquidPressureFloor / Math.Max(Math.Abs(sf.P), c.Floor);
 
-        if (sf.Q is >= 0 and <= 1)
+        // Whichever system calls the state two-phase: in HS a saturated liquid near the triple point can be a liquid to
+        // CoolProp and a two-phase state of quality 1.3e-9 to Water, 0.8 microK colder (611.7 Pa) - along the dome there the
+        // isotherms and the saturated-liquid line are all but parallel in (h, s)
+        Snapshot? twoPhase = sf.Q is >= 0 and <= 1 ? sf : ef.Q is >= 0 and <= 1 ? ef : null;
+        if (twoPhase is not null)
         {
-            double qualityTerm = TwoPhaseQualityTol * sf.D * Math.Abs(1 / sf.GasD - 1 / sf.LiqD);
+            double qualityTerm = TwoPhaseQualityTol * sf.D * Math.Abs(1 / twoPhase.GasD - 1 / twoPhase.LiqD);
             if (c.Name is "Density")
                 return c.Tol + qualityTerm;
             // Where the mixture density itself is that loosely determined, the bulk properties are left to
@@ -480,7 +498,7 @@ public class WaterParityTests
                     continue;
                 if (boundaryAmbiguity && c.Name is "SoundSpeed" or "SurfaceTension" or "GasDensity" or "LiquidDensity" or "Cp" or "Cv" or "DynamicViscosity" or "Conductivity" or "Prandtl" or "Compressibility")
                     continue; // saturated vs single-phase conventions differ for these; the state itself is compared above
-                if (Tolerance(c, flashName, state, sf) is not double tol)
+                if (Tolerance(c, flashName, state, sf, ef) is not double tol)
                     continue;
                 double a = c.Get(sf), b = c.Get(ef);
                 double err = Math.Abs(a - b) / Math.Max(Math.Abs(a), c.Floor);
@@ -776,13 +794,12 @@ public class WaterParityTests
     }
 
     // HS of liquid near the density maximum: CoolProp 6.4 took ~2 s and returned a stretched-liquid state at -898 bar whose
-    // enthalpy was not the input. CoolProp 8 takes a millisecond and finds the state - every one of the 143 liquid grid
-    // states from 0 to 10 C - to 1.6e-9 in pressure here. Water's HS flash, which brackets T over TS flashes, still fails
-    // for 56 of them (below ~4 C, where a TS flash at the right T finds the two-phase state with the same entropy; see
-    // WaterDensityMaximumTests.UpdateHS_ColdLiquid_FindsTheStateOrFails): an EngineeringFluids gap against CoolProp 8, pinned
-    // here so that closing it shows.
+    // enthalpy was not the input. CoolProp 8 takes a millisecond and finds the state - every liquid grid state
+    // from 0 to 10 C - to 1.6e-9 in pressure here. So does Water: below ~4 C a TS flash at the right T finds the
+    // two-phase state with the same entropy, and its search over T fails, so it solves (h, s) of the liquid directly (see
+    // WaterDensityMaximumTests.UpdateHS_ColdLiquid_ReproducesTheReferenceState).
     [TestMethod]
-    public void UpdateHS_ColdLiquid_CoolProp8FindsTheStateWaterMisses()
+    public void UpdateHS_ColdLiquid_MatchesCoolProp()
     {
         Snapshot pt = RunSharpFluids(f => f.UpdatePT(EngineeringUnits.Pressure.FromPascal(1e5), EngineeringUnits.Temperature.FromKelvins(275.15)));
         Snapshot hs = RunSharpFluids(f => f.UpdateHS(EngineeringUnits.SpecificEnergy.FromJoulePerKilogram(pt.H), EngineeringUnits.SpecificEntropy.FromJoulePerKilogramKelvin(pt.S)));
@@ -791,7 +808,13 @@ public class WaterParityTests
         Assert.AreEqual(1e5, hs.P, 1e-8 * 1e5);
         Assert.AreEqual(pt.D, hs.D, 1e-12 * pt.D);
 
-        Assert.IsTrue(RunWater(w => w.UpdateHS(Enthalpy.FromJoulePerKilogram(pt.H), SpecificEntropy.FromJoulePerKilogramKelvin(pt.S))).Failed);
+        Snapshot w = RunWater(w => w.UpdateHS(Enthalpy.FromJoulePerKilogram(pt.H), SpecificEntropy.FromJoulePerKilogramKelvin(pt.S)));
+        Assert.IsFalse(w.Failed, w.Error);
+        Assert.AreEqual(hs.T, w.T, 1e-9);
+        Assert.AreEqual(hs.P, w.P, 1e-8 * hs.P);
+        Assert.AreEqual(hs.D, w.D, 1e-10 * hs.D);
+        Assert.AreEqual(Phases.Liquid, (Phases)w.Phase);
+        Assert.AreEqual(-1, w.Q);
     }
 
     // Within 0.6 mK of Tc (above 647.0954167 K) CoolProp 6.4's QT flash read the densities off linear "critical splines"

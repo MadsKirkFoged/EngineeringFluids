@@ -181,8 +181,11 @@ public class WaterFastVsExactTests
 //  - TS: below the maximum the liquid's entropy RISES with pressure, so a compressed liquid's entropy is also that of a
 //    two-phase state at the same T with a tiny quality. CoolProp's TS flash checks the dome first and returns the
 //    two-phase state.
-//  - HS: CoolProp 6.4's HS flash failed or missed the input for most liquid states below ~450 K; CoolProp 8's finds all
-//    of them in this band, Water's 87 of 143 (see WaterParityTests.UpdateHS_ColdLiquid_CoolProp8FindsTheStateWaterMisses).
+//  - HS: along a liquid isentrope below the maximum, p rises as T falls, and a TS flash at the state's T finds the
+//    two-phase state with that entropy, so an HS flash that searches T over TS flashes jumps across the liquid. CoolProp
+//    6.4's failed or missed the input for most liquid states below ~450 K; CoolProp 8's finds all of them. Water's search
+//    over T fails for 42 of the 126 grid states in this band (and 13 at 273.16 K); for those it solves (h, s) of the
+//    liquid directly.
 // Water must give CoolProp's answers where CoolProp has one.
 [TestClass]
 public class WaterDensityMaximumTests
@@ -296,16 +299,23 @@ public class WaterDensityMaximumTests
             Assert.AreEqual(expected[i], actual[i], 1e-10 * expected[i], $"density at {temperatures[i]} K");
     }
 
-    // Where the HS flash is not compared with CoolProp (liquid below 450 K, see WaterParityTests), Water's HS must
-    // reproduce the state the inputs came from. For a liquid, (h, s) fixes the pressure only through dh = v dp along the
-    // isentrope, so the pressure can only be as good as the enthalpy: UpdateHS converges h to 1e-9 relative.
+    // Besides the comparison with CoolProp, Water's HS of liquid below 450 K - where CoolProp 6.4's failed - must reproduce
+    // the state the inputs came from. For a liquid, (h, s) fixes the pressure only through dh = v dp along the isentrope,
+    // so the pressure can only be as good as the enthalpy: UpdateHS converges h to 1e-9 relative.
     private const double HsEnthalpyTol = 1e-9;
 
     [TestMethod]
     public void UpdateHS_LiquidBelow450K_ReproducesTheReferenceState()
+        => AssertHSReproducesTheReferenceStates(States.Value.Where(s => s.Region is Regions.Liquid or Regions.CompressedLiquid && s.T < 450).ToList(), 40);
+
+    // Between 0 and 10 C, where the search over T fails below ~4 C (see above) and the liquid is solved for directly
+    [TestMethod]
+    public void UpdateHS_ColdLiquid_ReproducesTheReferenceState()
+        => AssertHSReproducesTheReferenceStates(States.Value.Where(s => s.Region == Regions.ColdLiquid).ToList(), 120);
+
+    private static void AssertHSReproducesTheReferenceStates(List<State> states, int minStates)
     {
-        List<State> states = States.Value.Where(s => s.Region is Regions.Liquid or Regions.CompressedLiquid && s.T < 450).ToList();
-        Assert.IsTrue(states.Count > 40, $"only {states.Count} states");
+        Assert.IsTrue(states.Count > minStates, $"only {states.Count} states");
 
         var problems = new List<string>();
         foreach (State s in states)
@@ -318,28 +328,6 @@ public class WaterDensityMaximumTests
                 problems.Add($"{s}: Water gave {w}");
         }
         Assert.AreEqual(0, problems.Count, $"{problems.Count} of {states.Count} states missed:\n" + string.Join("\n", problems));
-    }
-
-    // Between 0 and 10 C neither CoolProp nor (by construction) a TS-based HS flash reliably finds the liquid: there the
-    // TS flash at the right T answers with the two-phase state (see above). Water may fail, but must never return a state
-    // that misses the input.
-    [TestMethod]
-    public void UpdateHS_ColdLiquid_FindsTheStateOrFails()
-    {
-        var problems = new List<string>();
-        int found = 0, failed = 0;
-        foreach (State s in States.Value.Where(s => s.Region == Regions.ColdLiquid))
-        {
-            Snapshot w = RunWater(w => w.UpdateHS(Enthalpy.FromJoulePerKilogram(s.H), SpecificEntropy.FromJoulePerKilogramKelvin(s.S)));
-            if (w.Failed)
-                failed++;
-            else if (Math.Abs(w.H - s.H) <= StateTol * Math.Max(Math.Abs(s.H), 1e3) && Math.Abs(w.S - s.S) <= StateTol * Math.Max(Math.Abs(s.S), 10) && w.P > 0)
-                found++;
-            else
-                problems.Add($"{s}: Water gave {w}");
-        }
-        Console.WriteLine($"UpdateHS in the density-maximum band: {found} found, {failed} failed");
-        Assert.AreEqual(0, problems.Count, string.Join("\n", problems));
     }
 }
 
