@@ -129,8 +129,11 @@ internal static class DomeTracer<TModel> where TModel : struct, IHelmholtzModel<
         double pc = CriticalPressure(f, log);
         Add(f.Tc, pc, f.RhoC, f.RhoC, 0, 0);
 
-        // The per-point estimates are samples of the local noise level: smooth them
+        // The per-point estimates are samples of the local noise level: smooth them, and hold the level where the median
+        // breaks down
         double[] noiseRho = LocalMedian(nr, 32), noiseP = LocalMedian(np, 32);
+        HoldLevel(noiseRho, 32);
+        HoldLevel(noiseP, 32);
 
         var fit = new bool[t.Count];
         for (int i = 0; i < fit.Length; i++)
@@ -320,6 +323,24 @@ internal static class DomeTracer<TModel> where TModel : struct, IHelmholtzModel<
             log.WriteLine($"  p_EOS(Tc, rhoc) is not finite; using the mean 1e-9 either side of rhoc: {pc:R} Pa");
         }
         return pc;
+    }
+
+    // Toward Tc the saturation problem only gets worse conditioned, so the dome's scatter does not fall there by more than
+    // its estimate's own spread. Where the local median does fall - to below half the level of the points just before it
+    // -, most of its samples are Newton runs that hit an exact root of the rounded residuals (a zero step, which says
+    // nothing about the scatter, or an rms diluted by such steps): n-butane's last microkelvins, where 11 of the last 30
+    // points converged exactly and the median of the (one-sided) end window fell from 3e-6 to 1e-16, so the fit was held
+    // to 1e-10 where the dome scatters by 4e-6. There the level before holds, at half.
+    // (A no-op for ammonia, water and CO2: their tables are bit-identical with and without it.)
+    private static void HoldLevel(double[] x, int window)
+    {
+        for (int i = 1; i < x.Length; i++)
+        {
+            double before = 0;
+            for (int j = Math.Max(0, i - window); j < i; j++)
+                before = Math.Max(before, x[j]);
+            x[i] = Math.Max(x[i], 0.5 * before);
+        }
     }
 
     // Median over a window of +-half points

@@ -33,7 +33,8 @@ internal static partial class Update
         Molarity rho = density / local.MolarMass;
 
         if (T < Tc && TrySaturationAtT(local, T) is SaturationSolver.SatResult sat
-            && rho >= (1 - DomeEdgeBand) * sat.RhomolarV && rho <= (1 + DomeEdgeBand) * sat.RhomolarL)
+            && rho >= (1 - DomeEdgeBand) * sat.RhomolarV && rho <= (1 + DomeEdgeBand) * sat.RhomolarL
+            && !IsCompressedLiquid(local, density, T, sat))
         {
             double q = (double)((1.0 / rho - 1.0 / sat.RhomolarL) / (1.0 / sat.RhomolarV - 1.0 / sat.RhomolarL));
             local.SetTwoPhase(sat, Math.Clamp(q, 0.0, 1.0));
@@ -45,6 +46,21 @@ internal static partial class Update
         local.Density = density;
         if (T == Tc && rho == rhoc)
             local.SetPhase(Phases.CriticalPoint);
+    }
+
+    // Above the saturated liquid but within DomeEdgeBand of it a density can still be a compressed liquid: where the
+    // saturation pressure is a few Pa the band spans more than that in pressure (n-butane at 150 K: the 1e-9 band is
+    // 2.4 Pa of liquid pressure, a 10 Pa liquid lies 6e-10 above its saturated density at 8.6 Pa). It is a liquid when its
+    // pressure is more than 1% above the saturation pressure - which for ammonia, water and CO2, whose saturation
+    // pressure is at least 3e-7 of the liquid's bulk modulus, the band never reaches.
+    private static bool IsCompressedLiquid<TModel>(HelmholtzFluid<TModel> local, Density density, Temperature T, SaturationSolver.SatResult sat) where TModel : struct, IHelmholtzModel<TModel>
+    {
+        if (!(density / local.MolarMass > sat.RhomolarL))
+            return false;
+        local.ClearTwoPhase();
+        local.Temperature = T;
+        local.Density = density;
+        return local.Pressure > 1.01 * sat.Psat;
     }
 
     // Exact saturation at T, including the triple point. SolveAtT converges to within 6 microK of Tc (tested); if it
