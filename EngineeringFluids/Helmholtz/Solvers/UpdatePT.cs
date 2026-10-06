@@ -200,6 +200,13 @@ internal static partial class Update
             Temperature Tc = a.Critical.Temperature;
             Temperature Ttriple = a.TripleLiquid.Temperature;
 
+            // At and above Tc p(rho) has a single root - no liquid branch to keep away from; within the margin below Tc the
+            // vapor root is still below rhoc
+            if (T >= Tc)
+                gasBound = rhoMax;
+            else if (T >= Tc - TemperatureMargin)
+                gasBound = rhoRed;
+
             if (T >= Ttriple && T < Tc - TemperatureMargin)
             {
                 // Reuse the dew density already computed by GuessRhoMolar for the initial
@@ -283,8 +290,15 @@ internal static partial class Update
         MolarEnergy primedDpDrho = MolarEnergy.Zero;
 
         // (A warm start - the converged density of a nearby temperature on the same isobar, from the PH and PS flashes - is
-        // already closer than any candidate: above Tc p(rho) has one root, so Newton from it cannot land on a wrong one.)
-        if (phase == Phases.Supercritical && !warmStart)
+        // usually closer than any candidate: above Tc p(rho) has one root, so Newton from it cannot land on a wrong one. It
+        // is evaluated first - Newton reuses that as its first iteration - and the scan only runs when it is far off, as
+        // when the previous trial temperature was distant.)
+        if (phase == Phases.Supercritical && warmStart)
+        {
+            EvalPressure(rho, out primedPEOS, out primedDpDrho);
+            havePrimedEval = true;
+        }
+        if (phase == Phases.Supercritical && (!warmStart || Math.Abs(Resid(primedPEOS, pTarget)) > 0.5))
         {
             Span<Molarity> candidates = stackalloc Molarity[] { rho, 0.15 * rhoRed, 0.5 * rhoRed, 1.5 * rhoRed, 4.0 * rhoRed };
             double bestAbsF = double.PositiveInfinity;

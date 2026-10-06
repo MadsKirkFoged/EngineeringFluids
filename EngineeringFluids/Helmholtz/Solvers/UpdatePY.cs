@@ -300,6 +300,7 @@ internal static partial class Update
         // steps are safeguarded the same way. CO2 gas-cooler states (80 - 120 bar, 300 - 420 K) take 4 - 12 steps (the most
         // next to the pseudo-critical cp peak) where the Illinois search over [Ttriple, Tmax] took ~15: 31 -> 16
         // microseconds per UpdatePH, with the warm-started density solves (SolveRhoMolar_TP's warmStart).
+        Temperature newtonLo = lo, newtonHi = hi; // the bracket Newton narrowed to, if it gave up
         try
         {
             if (sawDome && satL is not null && satV is not null)
@@ -329,6 +330,7 @@ internal static partial class Update
             double scale = ResidualScale<TModel>(y, yTarget);
 
             Temperature a = lo, b = hi; // y(a) < yTarget < y(b) (when the root is in the bracket)
+            double dxOld = 0;
             if (!(T > a && T < b))
                 T = 0.5 * (a + b);
 
@@ -340,18 +342,61 @@ internal static partial class Update
 
                 if (f < 0) a = T; else b = T;
                 if ((b - a).Abs() < FlashBracketCollapse)
+                {
+                    newtonLo = a;
+                    newtonHi = b;
                     return false;
+                }
 
                 double cp = local.Cp.JoulePerKilogramKelvin;
                 double dydT = y == FlashProperty.Enthalpy ? cp : cp / T.Kelvin;
-                Temperature next = T - Temperature.FromKelvin(f / dydT);
-                T = next > a && next < b ? next : 0.5 * (a + b);
+                double dx = f / dydT;
+                Temperature next = T - Temperature.FromKelvin(dx);
+
+                // Across the pseudo-critical cp peak Newton can bounce between the two flat flanks of y(T), each step
+                // reversing the last without halving it: bisect then (a plain bisection rule would also fire on smooth
+                // one-sided convergence and slow that down)
+                bool pingPong = dx * dxOld < 0 && Math.Abs(dx) > 0.5 * Math.Abs(dxOld);
+                if (next > a && next < b && !pingPong)
+                {
+                    T = next;
+                    dxOld = dx;
+                }
+                else
+                {
+                    T = 0.5 * (a + b);
+                    dxOld = 0;
+                }
             }
+            newtonLo = a;
+            newtonHi = b;
             return false;
         }
 
-        double flo = EvalWarm(lo) - yTarget;
-        double fhi = EvalWarm(hi) - yTarget;
+        // When Newton narrowed the bracket before giving up, the search goes on from there instead of starting over (across
+        // a pseudo-critical cp peak 25 Newton steps can leave [a, b] a fraction of a kelvin wide); back to the full bracket
+        // if the narrowed one does not hold the root after all
+        double flo, fhi;
+        if (newtonLo > lo || newtonHi < hi)
+        {
+            Temperature fullLo = lo, fullHi = hi;
+            lo = newtonLo;
+            hi = newtonHi;
+            flo = EvalWarm(lo) - yTarget;
+            fhi = EvalWarm(hi) - yTarget;
+            if (Math.Sign(flo) == Math.Sign(fhi))
+            {
+                lo = fullLo;
+                hi = fullHi;
+                flo = EvalWarm(lo) - yTarget;
+                fhi = EvalWarm(hi) - yTarget;
+            }
+        }
+        else
+        {
+            flo = EvalWarm(lo) - yTarget;
+            fhi = EvalWarm(hi) - yTarget;
+        }
 
         // A target at an end of the bracket (a state at exactly the triple point) is that end, whatever the sign of its
         // rounding-sized residual
@@ -369,7 +414,9 @@ internal static partial class Update
         // side of the target y(Tsat) falls (CO2 at 73.75 bar, 12 mK below Tc: a saturated-vapor enthalpy 1e-8 off - the
         // two saturation solvers' difference - landed outside the bracket). A target that close to the dome end, on its
         // wrong side, is the saturated state to the accuracy either resolves it to.
-        if (dome is not null && satL is not null && satV is not null && Math.Sign(flo) == Math.Sign(fhi))
+        // Exact mode only: there the bracket really ends at Tsat. The fast mode's ends 0.1 mK short of it (FlashDomeMargin),
+        // and near Tc y changes by kJ/kg over that, so a target past its end is not the saturated state.
+        if (domeMargin == Temperature.Zero && dome is not null && satL is not null && satV is not null && Math.Sign(flo) == Math.Sign(fhi))
         {
             double scale = ResidualScale<TModel>(y, yTarget);
             if (fixedPhase == Phases.Gas && flo > 0 && flo <= FlashNoiseTolRel * scale)
