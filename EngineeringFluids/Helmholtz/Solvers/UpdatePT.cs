@@ -33,7 +33,7 @@ internal static partial class Update
         }
         else
         {
-            if (ModelLimits<TModel>.HasMeltingLine && T < ModelLimits<TModel>.MeltingTemperatureMax)
+            if (T < ModelLimits<TModel>.MeltingTemperatureMax)
                 CheckMeltingLine(local, T, p);
 
             phase = DeterminePhaseCheapPure(local, T, p);
@@ -59,9 +59,10 @@ internal static partial class Update
         local.SetPhase(strictHint ? phase : PhaseAfterPT(local, T, p, phase));
     }
 
-    // CoolProp's limits for a fluid with a melting line (its PT phase determination): between the triple-point and the
-    // critical pressure the liquid ends at the melting temperature (1 mK tolerance); below the triple-point pressure
-    // only vapor above the triple-point temperature exists. Above the critical pressure CoolProp checks nothing.
+    // CoolProp's limits (its PT phase determination): between the triple-point and the critical pressure the liquid ends
+    // at the melting temperature - for a fluid without a melting line (R134a) at Tmin, the triple point - with 1 mK
+    // tolerance; below the triple-point pressure only vapor above the triple-point temperature exists. Above the critical
+    // pressure CoolProp checks nothing.
     // (Between 0.9999 x the triple-point pressure and the melting line's own p0 CoolProp fails to invert the line and
     // rejects every state; that defect is not reproduced - the line is taken to end at the triple point there.)
     private static void CheckMeltingLine<TModel>(HelmholtzFluid<TModel> a, Temperature T, Pressure p) where TModel : struct, IHelmholtzModel<TModel>
@@ -78,10 +79,10 @@ internal static partial class Update
             return;
         }
 
-        Temperature Tm = TModel.MeltingTemperature(Pressure.Max(p, Ptriple));
+        Temperature Tm = ModelLimits<TModel>.HasMeltingLine ? TModel.MeltingTemperature(Pressure.Max(p, Ptriple)) : a.TripleLiquid.Temperature;
         if (T < Tm - Temperature.FromKelvin(0.001))
             throw new InvalidOperationException(
-                $"UpdatePT: T={T.Kelvin} K is below the melting temperature {Tm.Kelvin} K at P={p.Pascal} Pa.");
+                $"UpdatePT: T={T.Kelvin} K is below the {(ModelLimits<TModel>.HasMeltingLine ? "melting" : "triple-point")} temperature {Tm.Kelvin} K at P={p.Pascal} Pa.");
     }
 
     // CoolProp's label for a PT state (T_phase_determination_pure_or_pseudopure with P given): above Tc by

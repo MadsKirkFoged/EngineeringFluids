@@ -154,7 +154,11 @@ public static class SaturationSolver
             // between floating-point-adjacent values, never actually improving F2 - accept the
             // current point rather than exhaust maxIts chasing a residual below the noise
             // floor. [benchmark-guided]
-            if (F1.Abs() < tolP && Math.Abs(du) < 1e-11 && Math.Abs(dw) < 1e-11)
+            // Nor can the pressure residual get below the liquid pressure's step between neighbouring doubles of
+            // ln(rhoL) = u + w: near R134a's triple point (390 Pa) one ulp of ln(rhoL) ~ 9.7 moves pL by 2.5e-6 Pa, more
+            // than tolP, and Newton steps back and forth between two iterates astride the root.
+            Pressure resolutionP = 2 * Ulp(u + w) * a12.Abs();
+            if (F1.Abs() < Pressure.Max(tolP, resolutionP) && Math.Abs(du) < 1e-11 && Math.Abs(dw) < 1e-11)
             {
                 Pressure psat = 0.5 * (pL + pV);
                 return NonTrivial(new SatResult(T, psat, rhoL, rhoV), wAncillary);
@@ -195,6 +199,9 @@ public static class SaturationSolver
 
         throw new InvalidOperationException("Saturation solver did not converge.");
     }
+
+    // The spacing of the doubles at x
+    private static double Ulp(double x) => Math.BitIncrement(Math.Abs(x)) - Math.Abs(x);
 
     // Equal pressure and equal fugacity are also satisfied trivially by rhoL == rhoV, and just below Tc the damped Newton
     // could slide onto it or onto a nearby spurious root. With the old float ancillaries as the start that happened from
