@@ -465,6 +465,7 @@ public class GenericTransportTests
         yield return ["R134a", R134aTransport.SurfaceTension];
         yield return ["Ethane", EthaneTransport.SurfaceTension];
         yield return ["n-Pentane", NPentaneTransport.SurfaceTension];
+        yield return ["Ethylene", EthyleneTransport.SurfaceTension];
         yield return ["Ammonia", AmmoniaGeneric.SurfaceTension];
     }
 

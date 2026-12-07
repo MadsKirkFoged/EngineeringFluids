@@ -560,10 +560,17 @@ internal static class Emitter
         Section(s, "Transport");
         string missing(string what) => $"throw new NotImplementedException(\"{cls}: no generic {what} (Tools/TransportCodegen.cs)\")";
         Comment(s, transport.Exists ? $"{cls}Transport, generated from the same fluid file by Tools/TransportCodegen.cs" : $"No {cls}Transport yet: run Tools/TransportCodegen.cs");
+        // A fluid file without a TRANSPORT block (ethylene): CoolProp has no viscosity or conductivity for the fluid, so
+        // neither has the model - NaN, as for a surface tension CoolProp lacks
+        bool noTransport = transportJson is null;
+        if (noTransport)
+            Comment(s, "The fluid file has no TRANSPORT block: CoolProp has no viscosity or thermal conductivity for the fluid (NaN).");
         s.AppendLine($"    public static DynamicViscosity Viscosity(HelmholtzFluid<{model}> state) => " +
-                     (transport.Viscosity ? $"{cls}Transport.Viscosity.Evaluate(state);" : missing("viscosity") + ";"));
+                     (transport.Viscosity ? $"{cls}Transport.Viscosity.Evaluate(state);"
+                        : noTransport ? "DynamicViscosity.FromPascalSecond(double.NaN); // CoolProp has none" : missing("viscosity") + ";"));
         s.AppendLine($"    public static ThermalConductivity Conductivity(HelmholtzFluid<{model}> state) => " +
-                     (transport.Conductivity ? $"{cls}Transport.Conductivity.Evaluate(state);" : missing("thermal conductivity") + ";"));
+                     (transport.Conductivity ? $"{cls}Transport.Conductivity.Evaluate(state);"
+                        : noTransport ? "ThermalConductivity.FromWattPerMeterKelvin(double.NaN); // CoolProp has none" : missing("thermal conductivity") + ";"));
         s.AppendLine($"    public static ForcePerLength SurfaceTension(Temperature t) => " +
                      (transport.SurfaceTension ? $"{cls}Transport.SurfaceTension.Evaluate(t);"
                         : surface is null ? "ForcePerLength.FromNewtonPerMeter(double.NaN); // CoolProp has none" : missing("surface tension") + ";"));

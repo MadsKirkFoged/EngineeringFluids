@@ -104,6 +104,9 @@ public static partial class EngineeringFluid
             "R134A" => new R134a(),
             "N-PROPANE" or "PROPANE" or "R290" or "C3H8" or "NC3H8" or "N-C3H8" => new NPropane(),
             "ISOBUTANE" or "R600A" or "ISOBUTAN" => new IsoButane(),
+            "ETHANE" or "R170" or "N-C2H6" => new Ethane(),
+            "N-PENTANE" or "NPENTANE" or "PENTANE" or "R601" or "NC5H12" or "N-C5H12" => new NPentane(),
+            "ETHYLENE" or "R1150" => new Ethylene(),
             _ => null,
         };
         fluid ??= BrineFromName(name); // "INCOMP::MPG[0.3]", "MPG-30%" (EngineeringFluid.Brines.cs)
@@ -120,5 +123,5 @@ public static partial class EngineeringFluid
     public static bool IsSupported(string? name) => TryCreate(name, out _);
 
     /// <summary>The names <see cref="TryCreate"/> accepts (CoolProp's name first for each fluid)</summary>
-    public static IReadOnlyList<string> Names { get; } = new[] { "Ammonia", "R717", "NH3", "Water", "R718", "H2O", "CarbonDioxide", "R744", "CO2", "n-Butane", "nButane", "Butane", "R600", "NC4H10", "n-C4H10", "R134a", "n-Propane", "Propane", "R290", "C3H8", "NC3H8", "n-C3H8", "IsoButane", "R600a", "ISOBUTAN" };
+    public static IReadOnlyList<string> Names { get; } = new[] { "Ammonia", "R717", "NH3", "Water", "R718", "H2O", "CarbonDioxide", "R744", "CO2", "n-Butane", "nButane", "Butane", "R600", "NC4H10", "n-C4H10", "R134a", "n-Propane", "Propane", "R290", "C3H8", "NC3H8", "n-C3H8", "IsoButane", "R600a", "ISOBUTAN", "Ethane", "R170", "n-C2H6", "n-Pentane", "nPentane", "Pentane", "R601", "NC5H12", "n-C5H12", "Ethylene", "R1150" };
 }

@@ -10,7 +10,8 @@ internal static partial class Flash
     // saturated liquid and vapor entropies is two-phase. Otherwise s falls monotonically with density along the
     // isotherm ((ds/drho)_T = -(dp/dT)_rho / rho^2), so the density is found with Brent's method in ln(rho) on the
     // right branch: below the saturated-vapor density for gas, above the saturated-liquid density for liquid, and
-    // the whole range above Tc.
+    // the whole range above Tc. (Where an EOS extrapolated far beyond its pressure range turns around below the top of
+    // that bracket, the bracket ends short of it, see SetTS.)
     //
     // Labels: CoolProp's plain single-phase rule (its TS flash labels are recalculated with it afterwards). An entropy
     // within DomeEdgeBand of a saturated entropy counts as saturated. Exactly at Tc CoolProp has no TS flash, and
@@ -82,6 +83,29 @@ internal static partial class Flash
         }
 
         double flo = Residual(lnRhoMin), fhi = Residual(lnRhoMax);
+
+        // An EOS extrapolated far beyond its pressure range can turn around: on ethane's 95 K isotherm the entropy rises
+        // with density again above 4.5 x the reducing density (2.8 GPa; the EOS ends at 900 MPa), which leaves the top of
+        // the bracket above a cold liquid's entropy as well as the bottom. The bracket then ends on that rising branch:
+        // down it until the target is passed - or until the entropy rises again, the branch the states are on, and the
+        // target is below all of it
+        if (flo > 0 && fhi > 0)
+        {
+            double step = Math.Log(1.02), previous = fhi;
+            for (double x = lnRhoMax - step; x > lnRhoMin; x -= step)
+            {
+                double f = Residual(x);
+                if (f > previous)
+                    break;
+                previous = f;
+                if (f < 0)
+                {
+                    (lnRhoMax, fhi) = (x, f);
+                    break;
+                }
+            }
+        }
+
         if (Math.Sign(flo) == Math.Sign(fhi))
             throw new InvalidOperationException(
                 $"UpdateTS: could not bracket a density at T={T.Kelvin} K, s={sTarget} J/kg/K (outside the supported range).");

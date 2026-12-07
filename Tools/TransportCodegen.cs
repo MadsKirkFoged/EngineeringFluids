@@ -28,9 +28,15 @@ foreach (string spec in args.Skip(2))
         root = array[0]!;
     JsonNode eos = root["EOS"]![0]!;
     JsonNode reducing = eos["STATES"]!["reducing"]!;
+    JsonNode? st = root["ANCILLARIES"]?["surface_tension"];
+    if (root["TRANSPORT"] is null)
+    {
+        // No TRANSPORT block (ethylene): CoolProp has no viscosity or conductivity for the fluid, only its surface tension
+        WriteSurfaceTensionOnly(name, cls, st, outDir);
+        continue;
+    }
     JsonNode visc = root["TRANSPORT"]!["viscosity"]!;
     JsonNode cond = root["TRANSPORT"]!["conductivity"]!;
-    JsonNode? st = root["ANCILLARIES"]?["surface_tension"];
     if (visc is JsonArray va)
         visc = va[0]!; // CoolProp uses the first model of a list
 
@@ -84,6 +90,30 @@ foreach (string spec in args.Skip(2))
     Console.WriteLine($"wrote {Path.Combine(outDir, cls + ".cs")}");
 }
 return 0;
+
+static void WriteSurfaceTensionOnly(string name, string cls, JsonNode? st, string outDir)
+{
+    var sb = new StringBuilder();
+    sb.AppendLine("using EngineeringUnits.Fast;");
+    sb.AppendLine();
+    sb.AppendLine("namespace EngineeringFluids.Transport;");
+    sb.AppendLine();
+    sb.AppendLine("/// <summary>");
+    sb.AppendLine($"/// {name}: CoolProp 8.0.0's fluid file has no TRANSPORT block - CoolProp has no viscosity or thermal conductivity");
+    sb.AppendLine($"/// for it - only ANCILLARIES.surface_tension ({st?["BibTeX"]}).");
+    sb.AppendLine("/// Generated from the fluid file by Tools/TransportCodegen.cs; ready for the fluid's IHelmholtzModel once its EOS exists.");
+    sb.AppendLine("/// </summary>");
+    sb.AppendLine($"public static class {cls}");
+    sb.AppendLine("{");
+    if (st is not null)
+    {
+        sb.AppendLine($"    /// <summary>{st["BibTeX"]}</summary>");
+        sb.AppendLine($"    public static readonly SurfaceTensionCorrelation SurfaceTension = new(\n        a: {Arr(st["a"])},\n        n: {Arr(st["n"])},\n        Tc: {K(st["Tc"])});");
+    }
+    sb.AppendLine("}");
+    File.WriteAllText(Path.Combine(outDir, cls + ".cs"), sb.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n"));
+    Console.WriteLine($"wrote {Path.Combine(outDir, cls + ".cs")} (surface tension only: the fluid file has no TRANSPORT)");
+}
 
 static string Num(JsonNode? n) => n!.ToJsonString();
 static string Arr(JsonNode? n) => "[" + string.Join(", ", n!.AsArray().Select(x => x!.ToJsonString())) + "]";

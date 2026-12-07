@@ -16,6 +16,9 @@ Results match [CoolProp](http://www.coolprop.org/) / [SharpFluids](https://githu
 | Propane (R290) | `NPropane` | Lemmon et al. (2009) | Vogel viscosity, Marsh conductivity |
 | n-Butane (R600) | `NButane` | Buecker and Wagner (2006) | Vogel viscosity, Perkins conductivity |
 | Isobutane (R600a) | `IsoButane` | Buecker and Wagner (2006) | Vogel viscosity, Perkins conductivity |
+| Ethane (R170) | `Ethane` | Buecker and Wagner (2006) | Friend viscosity, Friend conductivity |
+| n-Pentane (R601) | `NPentane` | Thol et al. (2019) | Quinones-Cisneros viscosity, Vassiliou conductivity |
+| Ethylene (R1150) | `Ethylene` | Smukala et al. (2000) | none (CoolProp has no viscosity or conductivity: both are NaN); surface tension only |
 
 Brines: propylene glycol and ethylene glycol in water (`PropyleneGlycolAqueous`, `EthyleneGlycolAqueous`,
 `MelinderPropyleneGlycolAqueous`; see [Brines](#brines)).
@@ -58,7 +61,7 @@ Console.WriteLine(water.Conductivity.WattPerMeterKelvin);
 When the fluid is only known at runtime, create it by name (CoolProp's name or a common alias, any case):
 
 ```csharp
-IEngineeringFluid fluid = EngineeringFluid.Create("R718");   // or "Water", "H2O", "Ammonia", "NH3", "CO2", "R134a", "Propane", "R290", "R600", "R600a", ...
+IEngineeringFluid fluid = EngineeringFluid.Create("R718");   // or "Water", "H2O", "Ammonia", "NH3", "CO2", "R134a", "Propane", "R290", "R600", "R600a", "R170", "R601", "R1150", ...
 fluid.UpdatePH(Pressure.FromBar(3), Enthalpy.FromKilojoulePerKilogram(63));
 ```
 
@@ -161,7 +164,9 @@ dotnet run Tools/FluidCodegen.cs -- <json dir> . n-Butane:NButane
 `EngineeringFluid` and adds it to the `AncillaryGenerator`; the generator then fits the saturation tables to the new
 equation of state's own dome, and the second `FluidCodegen` run wires them in. The tests are a `FluidParityTests`
 definition against SharpFluids (see `CarbonDioxideParityTests`) and the fluid's line in `GenericEosTests`, which checks
-the generic terms against CoolProp before the fluid is even generated.
+the generic terms against CoolProp before the fluid is even generated. A fluid file without a `TRANSPORT` block
+(ethylene) gets a transport class with the surface tension only and a model whose viscosity and conductivity are NaN;
+its parity definition sets `HasTransport = false` (SharpFluids reports 0 for them).
 
 Check the generator's report before wiring the tables in. Two things it handles on its own:
 

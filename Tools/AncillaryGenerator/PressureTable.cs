@@ -93,6 +93,16 @@ internal static class PressureTableBuilder
                 double[] row = new double[SegmentFit.Stride];
                 if (members.TryGetValue(key, out var list))
                     row = SegmentFit.Fit(list, p, t, scale, fit, lo, hi, out r);
+                // PMin can lie just below a segment boundary, which leaves the first segment a sliver with too few
+                // reference points for a fit of its own (n-pentane's 0.078028 Pa under 0.078125 Pa = 1.25 * 2^-4, the first
+                // boundary at 4, 8 and 16 segments per octave): it takes one curve with the next segment, fitted to both
+                // in the variable of their common span (a row carries its own variable, so the runtime is none the wiser)
+                if (key == firstKeyLow[b] && double.IsPositiveInfinity(r) && hi < Math.ScaleB(1, sMax) && members.TryGetValue(key + 1, out var next))
+                {
+                    var both = new List<int>(list ?? []);
+                    both.AddRange(next);
+                    row = SegmentFit.Fit(both, p, t, scale, fit, lo, BitConverter.Int64BitsToDouble((key + 2) << (52 - b)), out r);
+                }
                 low[b][key] = new Seg(lo, hi, row, r);
             }
         }
